@@ -1,0 +1,100 @@
+using MiniMcp.Configuration;
+
+namespace MiniMcp.Cli;
+
+internal static class CliApplication
+{
+    private const int Failure = 1;
+    private const int InvalidInput = 2;
+    private const int Cancelled = 130;
+
+    internal static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken)
+    {
+        if (args.Length == 0 || args is ["--help"] or ["-h"] or ["run" or "check", "--help" or "-h"])
+        {
+            Console.WriteLine("""
+                minimcp check [--config <path>]
+                minimcp run [--config <path>]
+                """);
+            return 0;
+        }
+
+        string? settings = null;
+        if (args[0] is not ("run" or "check"))
+            return Report(InvalidInput, "Expected run or check. Use --help for usage.");
+
+        if (args.Length != 1)
+        {
+            if (args is not [_, "--config", var value] || string.IsNullOrWhiteSpace(value) || value == "-h"
+                || value.StartsWith("--", StringComparison.Ordinal))
+            {
+                return Report(InvalidInput, "Expected --config <path>. Use --help for usage.");
+            }
+
+            settings = value;
+        }
+
+        RuntimeConfiguration configuration;
+        try
+        {
+            configuration = await new ConfigurationStore().LoadAsync(settings, Environment.CurrentDirectory,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Cancelled;
+        }
+        catch (Exception error) when (error is ConfigurationException or PlatformNotSupportedException)
+        {
+            return Report(InvalidInput, error.Message);
+        }
+        catch (Exception error)
+        {
+            return Report(Failure, error.Message);
+        }
+
+        if (args[0] == "check")
+        {
+            Console.WriteLine($"Configuration OK ({configuration.SettingsFile})");
+            Console.WriteLine($"Local credential ready | {configuration.ProjectRoot} | 127.0.0.1:{configuration.Port}");
+            Console.WriteLine($"Recovery directory {configuration.RecoveryDirectory}");
+            return 0;
+        }
+
+        var started = false;
+        try
+        {
+            await using var runtime = await McpRuntime.StartAsync(configuration, cancellationToken);
+            started = true;
+            Console.WriteLine($"MCP {new Uri(runtime.Address, "/mcp")} | Local | {configuration.ProjectRoot}");
+            await WaitForStopAsync(cancellationToken);
+            return 0;
+        }
+        catch (OperationCanceledException) when (!started && cancellationToken.IsCancellationRequested)
+        {
+            return Cancelled;
+        }
+        catch (Exception error)
+        {
+            return Report(Failure, error.Message);
+        }
+    }
+
+    private static async Task WaitForStopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // A signal after startup requests a normal shutdown.
+        }
+    }
+
+    private static int Report(int code, string message)
+    {
+        Console.Error.WriteLine(message);
+        return code;
+    }
+}

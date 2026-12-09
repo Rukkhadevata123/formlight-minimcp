@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>minimcp</AssemblyName>
+    <RootNamespace>MiniMcp.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MiniMcp.Runtime/MiniMcp.Runtime.csproj" />
+  </ItemGroup>
+</Project>

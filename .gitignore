@@ -15,6 +15,7 @@ coverage/
 .env*
 !.env.example
 chatgpt.txt
+local-mcp-token
 tunnel-token
 tunnel-token.*
 .cloudflared/

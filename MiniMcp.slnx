@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MiniMcp.Cli/MiniMcp.Cli.csproj" />
+    <Project Path="src/MiniMcp.Runtime/MiniMcp.Runtime.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MiniMcp.ProtocolChecks/MiniMcp.ProtocolChecks.csproj" />
+  </Folder>
+</Solution>
