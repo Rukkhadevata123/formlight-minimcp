@@ -11,6 +11,7 @@ internal sealed class ProjectWorkspace(string root, string settingsFile)
     private const int MaxFileBytes = 256 * 1024;
     private const int MaxOutputCharacters = 16_000;
     private static readonly UTF8Encoding Utf8 = new(false, true);
+    internal SemaphoreSlim Mutations { get; } = new(1, 1);
     private static readonly HashSet<string> PrivateNames =
     [
         with(StringComparer.OrdinalIgnoreCase),
@@ -64,7 +65,14 @@ internal sealed class ProjectWorkspace(string root, string settingsFile)
         return SelectLines(relative, text, startLine, endLine);
     }
 
-    private string ResolveFile(string path)
+    internal string ResolveDirectory(string path)
+    {
+        var full = ResolveProjectPath(path);
+        RejectLinksInPath(full);
+        return Directory.Exists(full) ? full : throw new WorkspaceException("workdir must name an existing project directory.");
+    }
+
+    private string ResolveProjectPath(string path)
     {
         if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) || path.Contains('\\')
             || path.Contains(':') || path.Contains('\0'))
@@ -73,9 +81,13 @@ internal sealed class ProjectWorkspace(string root, string settingsFile)
         }
 
         var full = Path.GetFullPath(path, root);
+        return ContainsPath(root, full) ? full : throw new WorkspaceException("The path is outside the project root.");
+    }
+
+    private string ResolveFile(string path)
+    {
+        var full = ResolveProjectPath(path);
         var relative = Path.GetRelativePath(root, full);
-        if (IsOutside(relative))
-            throw new WorkspaceException("The path is outside the project root.");
         if (relative == ".")
             throw new WorkspaceException("The path must name a file.");
         if (SamePath(full, settingsFile))

@@ -8,9 +8,7 @@ internal static partial class ReadOnlyFile
     internal static async Task<byte[]> ReadAsync(string path, int maxBytes, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await using var stream = OperatingSystem.IsLinux()
-            ? OpenLinux(path)
-            : new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
+        await using var stream = OpenRead(path);
         if (stream.Length > maxBytes)
             throw new FileSizeLimitException(maxBytes);
 
@@ -26,6 +24,12 @@ internal static partial class ReadOnlyFile
         }
 
         return count <= maxBytes ? buffer[..count] : throw new FileSizeLimitException(maxBytes);
+    }
+
+    internal static FileStream OpenRead(string path)
+    {
+        return OperatingSystem.IsLinux() ? OpenLinux(path)
+            : new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous);
     }
 
     private static FileStream OpenLinux(string path)

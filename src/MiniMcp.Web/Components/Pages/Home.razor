@@ -18,6 +18,8 @@
                         @onclick="() => Controller.StopRunAsync(runId)">停止服务</button>
             </div>
         </div>
+        <p class="muted">本机客户端通过 Bearer 令牌认证后可调用 read_file 和 bash。
+            Bash 使用系统账号 <code>@Environment.UserName</code>，可访问该账号可用的文件、程序和网络。命令造成的修改由调用方自行恢复。</p>
         @if (snapshot.CanStop)
         {
             <p class="muted">关闭标签页后，MCP 服务继续运行。</p>

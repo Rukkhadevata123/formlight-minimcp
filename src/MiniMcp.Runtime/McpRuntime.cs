@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MiniMcp.Configuration;
+using MiniMcp.Services.Processes;
 using MiniMcp.Services.Workspace;
 using MiniMcp.Tools;
 using ModelContextProtocol.AspNetCore;
@@ -58,6 +59,8 @@ public sealed class McpRuntime : IAsyncDisposable
         builder.Services.AddSingleton<IHostLifetime>(new CallerControlledLifetime());
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(5));
         builder.Services.AddSingleton(workspace);
+        builder.Services.AddSingleton(services => new BashRunner(workspace, configuration.BashPath,
+            services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         builder.Services.AddHostFiltering(options =>
         {
             options.AllowedHosts = ["localhost", "127.0.0.1"];

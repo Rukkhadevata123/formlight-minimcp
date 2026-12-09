@@ -6,6 +6,7 @@ using MiniMcp;
 using MiniMcp.Configuration;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using static Check;
 
 const string testName = "read_file";
 const string protocolVersion = "2026-07-28";
@@ -13,9 +14,14 @@ const string sampleName = "样例.txt";
 const string secondLine = "第二行\r\n";
 const string sample = "first\n" + secondLine + "third";
 
-if (args.Length != 0 && args is not ["--filter", testName])
+string[] groups = [testName, "bash", "configuration"];
+if (args is ["--filter", var group] && groups.Contains(group))
 {
-    Console.Error.WriteLine($"Usage: MiniMcp.ProtocolChecks [--filter {testName}]");
+    groups = [group];
+}
+else if (args.Length != 0)
+{
+    Console.Error.WriteLine("Usage: MiniMcp.ProtocolChecks [--filter read_file|bash|configuration]");
     return 2;
 }
 
@@ -23,12 +29,17 @@ var fixture = Directory.CreateTempSubdirectory("minimcp-protocol-");
 var exitCode = 0;
 try
 {
-    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-    await CheckReadFileAsync(fixture, deadline.Token);
+    foreach (var name in groups)
+    {
+        Console.WriteLine($"RUN {name}");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        await CheckGroupAsync(fixture.CreateSubdirectory(name), name, deadline.Token);
+        Console.WriteLine(name == "configuration" ? $"PASS {name}" : $"PASS {name} (Streamable HTTP {protocolVersion})");
+    }
 }
 catch (Exception error)
 {
-    Console.Error.WriteLine($"FAIL {testName}: {error}");
+    Console.Error.WriteLine($"FAIL: {error}");
     exitCode = 1;
 }
 finally
@@ -43,11 +54,9 @@ finally
         exitCode = 1;
     }
 }
-if (exitCode == 0)
-    Console.WriteLine($"PASS {testName} (Streamable HTTP {protocolVersion})");
 return exitCode;
 
-static async Task CheckReadFileAsync(DirectoryInfo fixture, CancellationToken cancellationToken)
+static async Task CheckGroupAsync(DirectoryInfo fixture, string group, CancellationToken cancellationToken)
 {
     var project = fixture.CreateSubdirectory("project").FullName;
     var config = fixture.CreateSubdirectory("config").FullName;
@@ -74,6 +83,11 @@ static async Task CheckReadFileAsync(DirectoryInfo fixture, CancellationToken ca
     var configuration = await new ConfigurationStore(paths)
         .LoadAsync("local.json", config, cancellationToken: cancellationToken);
     Assert(configuration.RecoveryDirectory == paths.RecoveryDirectory, "Recovery defaults to the user's state directory.");
+    if (group == "configuration")
+    {
+        await ConfigurationChecks.RunAsync(paths, settings, fixture, cancellationToken);
+        return;
+    }
     // Kestrel reserves the ephemeral port itself, so no test port probe can race a bind.
     await using var runtime = await McpRuntime.StartAsync(configuration, port: 0, cancellationToken);
     using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
@@ -81,7 +95,15 @@ static async Task CheckReadFileAsync(DirectoryInfo fixture, CancellationToken ca
     Assert(health.IsSuccessStatusCode, "The loopback /healthz endpoint is available.");
 
     var endpoint = new Uri(runtime.Address, "/mcp");
-    await CheckAuthenticationAsync(http, endpoint, credential, cancellationToken);
+    if (group == testName)
+        await CheckAuthenticationAsync(http, endpoint, credential, cancellationToken);
+    if (group == "bash")
+    {
+        using var request = CreateToolRequest(endpoint, "tools/call", "bash", new { command = "printf ran > unauthorized.txt" });
+        using var denied = await http.SendAsync(request, cancellationToken);
+        Assert(denied.StatusCode == HttpStatusCode.Unauthorized, "Direct Bash calls require the credential.");
+        Assert(!File.Exists(Path.Combine(project, "unauthorized.txt")), "An unauthenticated command never ran.");
+    }
     http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", credential);
     var transport = new HttpClientTransport(new HttpClientTransportOptions
     {
@@ -94,7 +116,13 @@ static async Task CheckReadFileAsync(DirectoryInfo fixture, CancellationToken ca
         new McpClientOptions { ProtocolVersion = protocolVersion }, cancellationToken: cancellationToken);
 
     var tools = await client.ListToolsAsync(cancellationToken: cancellationToken);
-    Assert(tools.Select(tool => tool.Name).SequenceEqual([testName]), "The tool catalog contains only read_file.");
+    Assert(tools.Select(tool => tool.Name).Order().SequenceEqual(["bash", testName]), "Expected exactly bash and read_file.");
+    if (group == "bash")
+    {
+        await BashChecks.RunAsync(client, project, cancellationToken);
+        await CheckHostStopAsync(configuration, http, cancellationToken);
+        return;
+    }
     var read = await client.CallToolAsync(testName, new Dictionary<string, object?>
     {
         ["path"] = sampleName,
@@ -159,7 +187,26 @@ static async Task CheckAuthenticationAsync(HttpClient http, Uri endpoint, string
     Assert(badRequest.StatusCode == HttpStatusCode.BadRequest, "A valid token still requires an allowed Host.");
 }
 
-static HttpRequestMessage CreateToolRequest(Uri endpoint, string method)
+static async Task CheckHostStopAsync(RuntimeConfiguration configuration, HttpClient http, CancellationToken token)
+{
+    var runtime = await McpRuntime.StartAsync(configuration, port: 0, token);
+    using var request = CreateToolRequest(new Uri(runtime.Address, "/mcp"), "tools/call", "bash",
+        new { command = BashChecks.ChildCommand("stop") + "\nwait" });
+    Task<HttpResponseMessage> pending;
+    await using (runtime)
+    {
+        // Keep the HTTP client connected while the owner stops this listener.
+        pending = http.SendAsync(request, token);
+        await BashChecks.WaitForMarkerAsync(configuration.ProjectRoot, "stop", token);
+    }
+    using var response = await pending;
+    var body = await response.Content.ReadAsStringAsync(token);
+    Assert(!body.Contains("\"exitCode\":0", StringComparison.Ordinal), "Host stop interrupted the command.");
+    await Task.Delay(TimeSpan.FromSeconds(4), token);
+    Assert(!File.Exists(Path.Combine(configuration.ProjectRoot, "stop.late")), "Host stop cleaned up the live child.");
+}
+
+static HttpRequestMessage CreateToolRequest(Uri endpoint, string method, string tool = testName, object? arguments = null)
 {
     var parameters = new Dictionary<string, object>
     {
@@ -173,8 +220,8 @@ static HttpRequestMessage CreateToolRequest(Uri endpoint, string method)
     var callingTool = method == "tools/call";
     if (callingTool)
     {
-        parameters["name"] = testName;
-        parameters["arguments"] = new { path = sampleName };
+        parameters["name"] = tool;
+        parameters["arguments"] = arguments ?? new { path = sampleName };
     }
 
     var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
@@ -191,7 +238,7 @@ static HttpRequestMessage CreateToolRequest(Uri endpoint, string method)
     request.Headers.Add("MCP-Protocol-Version", protocolVersion);
     request.Headers.Add("Mcp-Method", method);
     if (callingTool)
-        request.Headers.Add("Mcp-Name", testName);
+        request.Headers.Add("Mcp-Name", tool);
     return request;
 }
 
@@ -205,16 +252,19 @@ static async Task ExpectReadErrorAsync(McpClient client, string path, string mes
         $"{path} error contains '{message}'.");
 }
 
-static JsonElement Structured(CallToolResult result)
+internal static class Check
 {
-    Assert(result.IsError != true, "The tool returned an error: "
-        + string.Join(" ", result.Content.OfType<TextContentBlock>().Select(block => block.Text)));
-    Assert(result.StructuredContent is not null, "The tool result includes structured content.");
-    return JsonSerializer.SerializeToElement(result.StructuredContent);
-}
+    internal static JsonElement Structured(CallToolResult result)
+    {
+        Assert(result.IsError != true, "The tool returned an error: "
+            + string.Join(" ", result.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+        Assert(result.StructuredContent is not null, "The tool result includes structured content.");
+        return JsonSerializer.SerializeToElement(result.StructuredContent);
+    }
 
-static void Assert(bool condition, string message)
-{
-    if (!condition)
-        throw new InvalidOperationException(message);
+    internal static void Assert(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
 }

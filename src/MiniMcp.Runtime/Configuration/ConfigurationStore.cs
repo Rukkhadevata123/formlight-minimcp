@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MiniMcp.Services.Workspace;
@@ -7,19 +8,20 @@ namespace MiniMcp.Configuration;
 /// <summary>Reports an invalid or unreadable local configuration.</summary>
 /// <param name="message">The reason configuration loading failed.</param>
 /// <param name="innerException">The underlying failure, when available.</param>
-public sealed class ConfigurationException(string message, Exception? innerException = null)
+public class ConfigurationException(string message, Exception? innerException = null)
     : Exception(message, innerException);
 
 /// <summary>Resolved settings for one local MCP listener.</summary>
 public sealed class RuntimeConfiguration
 {
     internal RuntimeConfiguration(string settingsFile, string projectRoot, int port, string recoveryDirectory,
-        LocalCredential credential)
+        string bashPath, LocalCredential credential)
     {
         SettingsFile = settingsFile;
         ProjectRoot = projectRoot;
         Port = port;
         RecoveryDirectory = recoveryDirectory;
+        BashPath = bashPath;
         Credential = credential;
     }
 
@@ -35,16 +37,21 @@ public sealed class RuntimeConfiguration
     /// <summary>The absolute path reserved for recovery records.</summary>
     public string RecoveryDirectory { get; }
 
+    /// <summary>The resolved executable used for each Bash call.</summary>
+    public string BashPath { get; }
+
     internal LocalCredential Credential { get; }
 }
 
 /// <summary>Loads and validates v2 settings and the local client credential.</summary>
-public sealed class ConfigurationStore
+public sealed partial class ConfigurationStore
 {
     private const int MaxConfigurationBytes = 64 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Strict)
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
     };
 
     private readonly ConfigurationPaths _paths;
@@ -65,8 +72,17 @@ public sealed class ConfigurationStore
     public async Task<RuntimeConfiguration> LoadAsync(string? path, string workingDirectory,
         CancellationToken cancellationToken = default)
     {
-        var settingsFile = path is null ? _paths.SettingsFile : Resolve(path, workingDirectory, "--config");
-        var settings = await ReadSettingsAsync(settingsFile, cancellationToken);
+        var document = await ReadSettingsAsync(path, workingDirectory, cancellationToken);
+        var settingsFile = document.FilePath;
+        var settings = document.Settings;
+        var (root, recovery, bash) = ResolveSettings(settings, settingsFile);
+        var credentialFile = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
+        var credential = await LocalCredential.LoadAsync(credentialFile, cancellationToken);
+        return new RuntimeConfiguration(settingsFile, root, settings.Port, recovery, bash, credential);
+    }
+
+    private (string Root, string Recovery, string Bash) ResolveSettings(McpSettings settings, string settingsFile)
+    {
         ValidateSettings(settings);
         var projectPath = ResolveRelativeTo(settings.ProjectRoot, settingsFile, "projectRoot");
 
@@ -87,6 +103,8 @@ public sealed class ConfigurationStore
         try
         {
             ProjectWorkspace.RejectLinksInPath(recovery);
+            if (File.Exists(recovery))
+                throw new ConfigurationException("recoveryDirectory must name a directory.");
         }
         catch (Exception error) when (error is WorkspaceException or IOException or UnauthorizedAccessException)
         {
@@ -94,22 +112,31 @@ public sealed class ConfigurationStore
         }
 
         var credentialFile = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
+        if (ProjectWorkspace.SamePath(credentialFile, settingsFile) || ProjectWorkspace.ContainsPath(recovery, settingsFile))
+            throw new ConfigurationException("Keep settings separate from the credential and recovery storage.");
         if (ProjectWorkspace.ContainsPath(root, credentialFile))
             throw new ConfigurationException("Keep the settings and local credential files outside the project root.");
 
-        var credential = await LocalCredential.LoadAsync(credentialFile, cancellationToken);
-        return new RuntimeConfiguration(settingsFile, root, settings.Port, recovery, credential);
+        var configuredBash = string.IsNullOrEmpty(settings.BashPath) ? null
+            : ResolveRelativeTo(settings.BashPath, settingsFile, "bashPath");
+        return (root, recovery, BashExecutable.Find(configuredBash));
     }
 
-    private static async Task<Settings> ReadSettingsAsync(string file, CancellationToken cancellationToken)
+    /// <summary>Reads editable settings and the revision required to save them.</summary>
+    public async Task<SettingsDocument> ReadSettingsAsync(string? path, string workingDirectory,
+        CancellationToken cancellationToken = default)
     {
+        var file = path is null ? _paths.SettingsFile : Resolve(path, workingDirectory, "--config");
         try
         {
             ProjectWorkspace.RejectLinksInPath(file);
             var bytes = await ReadOnlyFile.ReadAsync(file, MaxConfigurationBytes, cancellationToken);
             var offset = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? Encoding.UTF8.Preamble.Length : 0;
-            return JsonSerializer.Deserialize<Settings>(bytes.AsSpan(offset), JsonOptions)
+            var settings = JsonSerializer.Deserialize<McpSettings>(bytes.AsSpan(offset), JsonOptions)
                 ?? throw new JsonException("Configuration must be a JSON object.");
+            return settings.SchemaVersion == 2
+                ? new SettingsDocument(file, settings, Convert.ToHexString(SHA256.HashData(bytes)))
+                : throw new ConfigurationException("settings.json requires an explicit schemaVersion of 2.");
         }
         catch (Exception error) when (error is WorkspaceException or IOException or UnauthorizedAccessException or JsonException)
         {
@@ -117,7 +144,7 @@ public sealed class ConfigurationStore
         }
     }
 
-    private static void ValidateSettings(Settings settings)
+    private static void ValidateSettings(McpSettings settings)
     {
         if (settings.SchemaVersion != 2)
             throw new ConfigurationException("settings.json requires an explicit schemaVersion of 2.");
@@ -148,33 +175,5 @@ public sealed class ConfigurationStore
         {
             throw new ConfigurationException($"Invalid {field} path: {error.Message}", error);
         }
-    }
-
-    private sealed record Settings
-    {
-        public int SchemaVersion { get; init; }
-        public string ProjectRoot { get; init; } = "";
-        public int Port { get; init; } = 8000;
-        public string? BashPath { get; init; }
-        public string? RgPath { get; init; }
-        public string? GitPath { get; init; }
-        public Authentication? Authentication { get; init; }
-        public Tunnel Tunnel { get; init; } = new();
-        public string RecoveryDirectory { get; init; } = "";
-    }
-
-    private sealed record Authentication
-    {
-        public string? Mode { get; init; }
-        public string? PublicOrigin { get; init; }
-        public string? Team { get; init; }
-        public string? Audience { get; init; }
-    }
-
-    private sealed record Tunnel
-    {
-        public bool Enabled { get; init; }
-        public string? ExecutablePath { get; init; }
-        public string? TokenFilePath { get; init; }
     }
 }

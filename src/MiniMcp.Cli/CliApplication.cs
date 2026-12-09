@@ -58,6 +58,7 @@ internal static class CliApplication
             Console.WriteLine($"Configuration OK ({configuration.SettingsFile})");
             Console.WriteLine($"Local credential ready | {configuration.ProjectRoot} | 127.0.0.1:{configuration.Port}");
             Console.WriteLine($"Recovery directory {configuration.RecoveryDirectory}");
+            Console.WriteLine($"Bash {configuration.BashPath} | service account {Environment.UserName}");
             return 0;
         }
 

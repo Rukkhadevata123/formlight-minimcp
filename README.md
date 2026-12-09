@@ -1,6 +1,6 @@
 # formlight-minimcp
 
-MiniMcp 在本机通过 MCP 读取指定项目中的文件。当前实现提供 CLI、Blazor 本机管理页和只读的 `read_file` 工具。
+MiniMcp 提供 CLI 和 Blazor 本机管理页。通过本机 Bearer 认证的 MCP 客户端可以用 `read_file` 分行读取项目文件，也可以用 `bash` 搜索、查询 Git 或运行构建。Bash 使用启动 MiniMcp 的系统账号，拥有该账号的文件、程序和网络访问权限。
 
 ## 构建与验收
 
@@ -9,11 +9,11 @@ MiniMcp 在本机通过 MCP 读取指定项目中的文件。当前实现提供 
 ```powershell
 dotnet restore MiniMcp.slnx
 dotnet build MiniMcp.slnx --no-restore
-dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter read_file
+dotnet run --project tests/MiniMcp.ProtocolChecks --no-build
 dotnet package list --project MiniMcp.slnx --include-transitive --no-restore
 ```
 
-HTTP 检查通过时会输出 `PASS read_file (Streamable HTTP 2026-07-28)`。它使用临时 v2 配置和独立 SDK 客户端，核对 Bearer 认证、工具发现、中文路径和行范围，以及工具报错后的重读。最后一条命令列出的还原依赖应不含 Windows App SDK 或其 BuildTools。
+检查使用临时 v2 配置和独立 SDK 客户端。可在测试命令末尾加 `-- --filter read_file`、`-- --filter bash` 或 `-- --filter configuration` 单独运行一组。前两组通过真实 HTTP 核对认证、工具发现和执行结果，显示协议版本 `2026-07-28`。配置组验证项目选择、恢复目录、保存和旧草稿冲突。Bash 集成检查还需要 Git，以及 Bash 的 `PATH` 中可用的 rg 或 grep。
 
 日常构建使用 SDK 默认的分析规则。阶段验收时可以用 SDK 的 `Recommended` 风格规则组做一次额外扫描，检查包括 `System.Threading.Lock` 在内的现代 C# 用法。
 
@@ -23,13 +23,14 @@ dotnet build MiniMcp.slnx --no-restore --no-incremental -p:AnalysisModeStyle=Rec
 
 ## 本机运行
 
-在当前 OS 用户可访问的私有目录中创建 `settings.json`，将 `projectRoot` 指向要读取的项目。设置文件位于项目之外，相对路径以设置文件所在目录为基准。
+在当前 OS 用户可访问的私有目录中创建 `settings.json`，将 `projectRoot` 指向要操作的项目。设置文件位于项目之外，相对路径以设置文件所在目录为基准。
 
 ```json
 {
   "schemaVersion": 2,
   "projectRoot": "./my-project",
   "port": 8000,
+  "bashPath": "",
   "authentication": { "mode": "Local" },
   "recoveryDirectory": ""
 }
@@ -54,6 +55,10 @@ dotnet run --project src/MiniMcp.Cli --no-build -- run --config ./settings.json
 ```
 
 省略 `--config` 时读取 Windows `%LOCALAPPDATA%\MiniMcp\settings.json` 或 Linux `$XDG_CONFIG_HOME/minimcp/settings.json`（默认 `~/.config/minimcp/settings.json`）。`recoveryDirectory` 留空或省略时，Windows 默认使用 `%LOCALAPPDATA%\MiniMcp\recovery`，Linux 默认使用 `$XDG_STATE_HOME/minimcp/recovery`（默认 `~/.local/state/minimcp/recovery`）。自定义恢复目录须与项目目录互不包含。
+
+Windows 使用 Git for Windows，Linux 需要 Bash 和 util-linux 的 `/usr/bin/setsid`。`bashPath` 留空或省略时自动查找，也可以指定本机 Bash 路径。`check` 会显示解析后的 Bash、项目、监听端口和恢复目录。Git、rg 等程序由非交互 Bash 的 `PATH` 查找。
+
+每次 `bash` 调用都启动新的非交互 shell，默认在项目根目录执行。可传项目内的相对目录 `workdir` 和 `timeout_seconds`（默认 30 秒，范围 1–600，从开始执行计时）。同一次服务运行中的 Bash 调用排队执行。结果分别返回 `stdout`、`stderr`、`exitCode`、`timedOut` 和 `outputTruncated`。每路最多保留 16,000 个 UTF-16 代码单元；超时返回已捕获的输出和空退出码。命令结束、超时、取消或正常停服时清理同组的子进程。通过 Bash 或 Git 修改文件的恢复由调用方负责。
 
 启动后在同机客户端连接 `http://127.0.0.1:8000/mcp`，每次请求携带 `Authorization: Bearer <令牌>`，令牌使用 `local-mcp-token` 中的 64 个字符。`/healthz` 在同一端口提供基本存活检查。按 Ctrl+C 停止，Linux 上也可用 SIGTERM。Cloudflare Access 和受管隧道安排在后续阶段。
 
