@@ -15,6 +15,8 @@ dotnet package list --project MiniMcp.slnx --include-transitive --no-restore
 
 检查使用临时 v2 配置和项目。可在测试命令末尾加 `-- --filter <组名>` 单独运行一组。`read_file`、`bash` 和 `apply_patch` 使用独立 SDK 客户端通过真实 HTTP 调用，协议版本为 `2026-07-28`。`configuration` 验证配置保存与冲突，`patch_faults` 验证备份、安装、回滚及最终记录写入失败后的磁盘状态。Bash 集成检查需要 Git，以及 Bash 的 `PATH` 中可用的 rg 或 grep。
 
+九个测试组的覆盖范围和 Windows 浏览器验收命令见[测试清单](tests/README.md)。
+
 日常构建使用 SDK 默认的分析规则。阶段验收时可以用 SDK 的 `Recommended` 风格规则组做一次额外扫描，检查包括 `System.Threading.Lock` 在内的现代 C# 用法。
 
 ```powershell

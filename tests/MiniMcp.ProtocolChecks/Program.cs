@@ -111,6 +111,7 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
     if (group == "patch_faults")
     {
         await PatchFaultChecks.RunAsync(configuration, cancellationToken);
+        await RecoveryStorageChecks.RunAsync(configuration, fixture.CreateSubdirectory("storage-checks"), cancellationToken);
         return;
     }
     // Kestrel reserves the ephemeral port itself, so no test port probe can race a bind.
