@@ -1,14 +1,22 @@
-<div class="console">
+<div class="console" data-enhance-nav="@(ProtectDraftNavigation ? "false" : null)">
     <aside class="rail">
         <div class="brand">MiniMcp</div>
         <div class="status rail-status" data-state="@State">MCP · @StatusText</div>
         <nav aria-label="管理导航">
             <NavLink href="/" Match="NavLinkMatch.All">概览</NavLink>
             <NavLink href="/logs">运行日志</NavLink>
+            <NavLink href="/recovery">修改记录</NavLink>
+            <NavLink href="/settings" data-enhance-nav="false">设置</NavLink>
         </nav>
         <p class="host-note">管理端在线<br />关闭标签页后，MCP 服务继续运行。</p>
     </aside>
-    <main>@ChildContent</main>
+    <main>
+        @if (PendingRestart)
+        {
+            <p class="panel pending">已保存的配置将在重启后生效。 <a href="/#pending-settings">查看变更</a></p>
+        }
+        @ChildContent
+    </main>
 </div>
 
 @code {
@@ -18,4 +26,8 @@
     [Parameter, EditorRequired] public string StatusText { get; set; } = "";
     /// <summary>The active management page.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// <summary>Shows the link to saved changes awaiting restart.</summary>
+    [Parameter] public bool PendingRestart { get; set; }
+    /// <summary>Uses document navigation so the browser can guard drafts on per-page interactive routes.</summary>
+    [Parameter] public bool ProtectDraftNavigation { get; set; }
 }

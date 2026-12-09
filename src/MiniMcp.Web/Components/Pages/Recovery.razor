@@ -1,0 +1,69 @@
+@page "/recovery"
+@attribute [Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits RuntimePage
+
+<ConsoleShell State="@Snapshot.Status.ToString()" StatusText="@Snapshot.StatusText" PendingRestart="@(!Snapshot.PendingChanges.IsEmpty)">
+    <div class="section-header">
+        <h1>修改记录与恢复</h1>
+        <button class="secondary" disabled="@(_loading || _writing)" @onclick="ReloadAsync">重新载入记录</button>
+    </div>
+    <p class="muted">@(_scope.Status == RuntimeStatus.Running ? "当前运行的项目" : "已保存配置的项目") <code>@_project</code></p>
+    @if (_result is not null)
+    {
+        <p class="panel" role="status" id="restore-result">@_result
+            @if (_newRecord is Guid newId) { <a href="@Link(newId)">查看新记录</a> }
+        </p>
+    }
+    <div class="recovery-grid">
+        <section class="panel record-catalog">
+            <h2>补丁记录</h2>
+            @if (_records.IsEmpty && !_loading && _loadError is null)
+            {
+                <p>此项目暂无补丁记录。</p>
+            }
+            @foreach (var row in _records)
+            {
+                <div class="record-row" @key="row.Name">
+                    @if (row.ChangeId != Guid.Empty)
+                    {
+                        <a href="@Link(row.ChangeId)" aria-current="@(row.ChangeId == _selectedId ? "true" : null)"><code>@row.ChangeId</code></a>
+                    }
+                    else { <code>@row.Name</code> }
+                    <small>@row.CreatedAtUtc?.ToLocalTime().ToString("g") · @row.State · @row.PathCount 个路径</small>
+                    @if (row.Error is not null) { <small class="error">@row.Error</small> }
+                </div>
+            }
+        </section>
+        <section class="panel record-detail">
+            <h2>反向预览</h2>
+            @if (_loading) { <p role="status">正在读取记录…</p> }
+            @if (_loadError is not null) { <p role="alert" class="error">@_loadError</p> }
+            @if (_review is { } review)
+            {
+                <dl>
+                    <dt>ChangeId</dt><dd><code>@review.Preview.ChangeId</code></dd>
+                    <dt>原运行 RunId</dt><dd><code>@review.Preview.RecordRunId</code></dd>
+                    <dt>记录状态</dt><dd>@review.Preview.RecordState</dd>
+                </dl>
+                @foreach (var conflict in review.Preview.Conflicts)
+                {
+                    <p class="error"><code>@conflict.Path</code> · @conflict.Reason · @conflict.Message</p>
+                }
+                @if (!review.Preview.Blockers.IsEmpty)
+                {
+                    <p>恢复受阻 · @string.Join("、", review.Preview.Blockers)</p>
+                }
+                @if (review.Preview.Diff is { } diff)
+                {
+                    <RecoveryDiff Text="@diff" />
+                }
+                <button id="restore-record" disabled="@(_writing || review.Preparation is null)" @onclick="() => ConfirmAsync(review)">恢复所选记录…</button>
+            }
+            else if (!_loading && _loadError is null)
+            {
+                <p>选择一条记录，查看完整反向差异。</p>
+            }
+        </section>
+    </div>
+</ConsoleShell>

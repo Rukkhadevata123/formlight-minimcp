@@ -5,7 +5,7 @@ using MiniMcp.Services.Processes;
 
 namespace MiniMcp.Web;
 
-internal sealed class RuntimeController(ConfigurationStore store, string? settingsPath, string workingDirectory,
+internal sealed partial class RuntimeController(ConfigurationStore store, string? settingsPath, string workingDirectory,
     IHostApplicationLifetime lifetime, Func<RuntimeConfiguration, CancellationToken, Guid?, Task<McpRuntime>> startRuntime)
     : IAsyncDisposable
 {
@@ -23,75 +23,81 @@ internal sealed class RuntimeController(ConfigurationStore store, string? settin
 
     internal async Task<RunTarget> LoadSavedTargetAsync(CancellationToken token)
     {
-        var configuration = await store.LoadAsync(settingsPath, workingDirectory, token);
+        var configuration = await store.LoadAsync(SelectedFile, workingDirectory, token);
         return RunTarget.From(configuration);
     }
 
     internal async Task StartRunAsync(Guid? displayedRunId)
     {
-        if (lifetime.ApplicationStopping.IsCancellationRequested || !await _commands.WaitAsync(0))
-            return;
-
+        await _commands.WaitAsync();
         try
         {
-            if (!_snapshot.CanStart || _snapshot.RunId != displayedRunId)
+            if (lifetime.ApplicationStopping.IsCancellationRequested || !_snapshot.CanStart || _snapshot.RunId != displayedRunId)
                 return;
-            var runId = Guid.CreateVersion7();
-            using var startup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
-            lock (_updates)
-            {
-                _startup = startup;
-                Publish(new(RuntimeStatus.Starting, runId), "正在加载 MCP 配置。");
-            }
-            try
-            {
-                var configuration = await store.LoadAsync(settingsPath, workingDirectory, startup.Token);
-                var target = RunTarget.From(configuration);
-                Publish(_snapshot with { Target = target }, $"正在绑定 127.0.0.1:{configuration.Port}。");
-                var runtime = await startRuntime(configuration, startup.Token, runId);
-                _resources = runtime;
-                lock (_updates)
-                {
-                    startup.Token.ThrowIfCancellationRequested();
-                    if (runtime.Tunnel is { } tunnel)
-                        tunnel.Changed += state => PublishTunnel(runId, state);
-                    target = target with { Endpoint = new Uri(runtime.Address, "/mcp") };
-                    var running = _snapshot with
-                    {
-                        Status = RuntimeStatus.Running,
-                        Target = target,
-                        StartedAt = DateTimeOffset.Now,
-                        Tunnel = runtime.Tunnel?.Snapshot
-                    };
-                    Publish(running, $"MCP 已启动，正在监听 {target.Endpoint}。");
-                    if (runtime.Tunnel?.Snapshot is { State: TunnelState.Faulted } fault)
-                        PublishTunnel(runId, fault);
-                }
-            }
-            catch (RuntimeCleanupException error)
-            {
-                _resources = error.Resources;
-                var reason = RuntimeSnapshot.DescribeStartError(error.InnerExceptions[0], _snapshot.Target);
-                PublishFault(RuntimeStatus.CleanupRequired, $"{reason} 启动资源清理未完成。");
-            }
-            catch (OperationCanceledException) when (startup.IsCancellationRequested)
-            {
-                await ReleaseRunAsync("已取消启动。");
-            }
-            catch (Exception error)
-            {
-                var status = _resources is null ? RuntimeStatus.StartFailed : RuntimeStatus.CleanupRequired;
-                PublishFault(status, RuntimeSnapshot.DescribeStartError(error, _snapshot.Target));
-            }
-            finally
-            {
-                lock (_updates)
-                    _startup = null;
-            }
+            await StartUnderLockAsync();
         }
         finally
         {
             _commands.Release();
+        }
+    }
+
+    private async Task StartUnderLockAsync()
+    {
+        _maintenance = null;
+        var runId = Guid.CreateVersion7();
+        using var startup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
+        lock (_updates)
+        {
+            _startup = startup;
+            Publish(new(RuntimeStatus.Starting, runId), "正在加载 MCP 配置。");
+        }
+        try
+        {
+            var document = await store.ReadSettingsAsync(SelectedFile, workingDirectory, startup.Token);
+            var configuration = await store.ValidateDraftAsync(document, startup.Token);
+            var target = RunTarget.From(configuration);
+            Publish(_snapshot with { Target = target }, $"正在绑定 127.0.0.1:{configuration.Port}。");
+            var runtime = await startRuntime(configuration, startup.Token, runId);
+            _resources = runtime;
+            _activeDocument = document;
+            lock (_updates)
+            {
+                startup.Token.ThrowIfCancellationRequested();
+                if (runtime.Tunnel is { } tunnel)
+                    tunnel.Changed += state => PublishTunnel(runId, state);
+                target = target with { Endpoint = new Uri(runtime.Address, "/mcp") };
+                var running = _snapshot with
+                {
+                    Status = RuntimeStatus.Running,
+                    Target = target,
+                    StartedAt = DateTimeOffset.Now,
+                    Tunnel = runtime.Tunnel?.Snapshot
+                };
+                Publish(running, $"MCP 已启动，正在监听 {target.Endpoint}。");
+                if (runtime.Tunnel?.Snapshot is { State: TunnelState.Faulted } fault)
+                    PublishTunnel(runId, fault);
+            }
+        }
+        catch (RuntimeCleanupException error)
+        {
+            _resources = error.Resources;
+            var reason = RuntimeSnapshot.DescribeStartError(error.InnerExceptions[0], _snapshot.Target);
+            PublishFault(RuntimeStatus.CleanupRequired, $"{reason} 启动资源清理未完成。");
+        }
+        catch (OperationCanceledException) when (startup.IsCancellationRequested)
+        {
+            await ReleaseRunAsync("已取消启动。");
+        }
+        catch (Exception error)
+        {
+            var status = _resources is null ? RuntimeStatus.StartFailed : RuntimeStatus.CleanupRequired;
+            PublishFault(status, RuntimeSnapshot.DescribeStartError(error, _snapshot.Target));
+        }
+        finally
+        {
+            lock (_updates)
+                _startup = null;
         }
     }
 
@@ -102,6 +108,28 @@ internal sealed class RuntimeController(ConfigurationStore store, string? settin
         {
             return _snapshot.Status == RuntimeStatus.Starting && _snapshot.RunId == runId && _startup is not null
                 ? _startup.CancelAsync() : Task.CompletedTask;
+        }
+    }
+
+    internal async Task RestartAsync(Guid? runId, long settingsVersion)
+    {
+        await _commands.WaitAsync(lifetime.ApplicationStopping);
+        try
+        {
+            if (_snapshot.Status != RuntimeStatus.Running || _snapshot.RunId != runId
+                || _snapshot.SettingsVersion != settingsVersion || _snapshot.PendingChanges.IsEmpty)
+            {
+                return;
+            }
+
+            Publish(_snapshot with { Status = RuntimeStatus.Stopping }, "正在停止 MCP 以应用已保存配置。");
+            await ReleaseRunAsync("MCP 已停止。");
+            if (_snapshot.Status == RuntimeStatus.Stopped && !lifetime.ApplicationStopping.IsCancellationRequested)
+                await StartUnderLockAsync();
+        }
+        finally
+        {
+            _commands.Release();
         }
     }
 
@@ -131,11 +159,10 @@ internal sealed class RuntimeController(ConfigurationStore store, string? settin
 
     internal async Task StopRunAsync(Guid? runId)
     {
-        if (lifetime.ApplicationStopping.IsCancellationRequested || !await _commands.WaitAsync(0))
-            return;
+        await _commands.WaitAsync();
         try
         {
-            if (_resources is null || !_snapshot.CanStop || _snapshot.RunId != runId)
+            if (lifetime.ApplicationStopping.IsCancellationRequested || _resources is null || !_snapshot.CanStop || _snapshot.RunId != runId)
                 return;
             Publish(_snapshot with { Status = RuntimeStatus.Stopping }, "正在停止 MCP 并清理本次运行。");
             await ReleaseRunAsync("MCP 已停止。");
@@ -153,6 +180,7 @@ internal sealed class RuntimeController(ConfigurationStore store, string? settin
             if (_resources is not null)
                 await _resources.DisposeAsync();
             _resources = null;
+            _activeDocument = null;
             Publish(new(RuntimeStatus.Stopped, _snapshot.RunId), message);
         }
         catch (Exception)
@@ -232,7 +260,7 @@ internal sealed class RuntimeController(ConfigurationStore store, string? settin
             if (logs.Length == LogCapacity)
                 logs = logs.RemoveAt(0);
             var entry = new RuntimeLogEntry(++_sequence, next.RunId!.Value, DateTimeOffset.Now, level, message);
-            Broadcast(next with { Logs = logs.Add(entry) });
+            Broadcast(next with { Logs = logs.Add(entry), SettingsVersion = _snapshot.SettingsVersion });
         }
     }
 

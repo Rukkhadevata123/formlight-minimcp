@@ -98,5 +98,41 @@ internal static class PatchFaultChecks
         }
         Assert(await File.ReadAllTextAsync(source, token) == "concurrent change" && !File.Exists(next),
             "Rollback preserves a newer external edit.");
+        await CheckRestoreOutcomesAsync(workspace, configuration, token);
+    }
+
+    private static async Task CheckRestoreOutcomesAsync(ProjectWorkspace workspace, RuntimeConfiguration config, CancellationToken token)
+    {
+        var store = new RecoveryStore(Guid.CreateVersion7(), config);
+        var patches = new PatchService(workspace, store, CancellationToken.None);
+        var forward = await patches.ApplyAsync("*** Begin Patch\n*** Add File: review.md\n+reviewed\n*** End Patch", false, token);
+        var sourceId = forward.Commit!.ChangeId;
+        var file = Path.Combine(workspace.Root, "review.md");
+
+        foreach (var failFinalRecord in new[] { false, true })
+        {
+            var replacements = 0;
+            var failingStore = new RecoveryStore(Guid.CreateVersion7(), config, null, (stage, _) =>
+                failFinalRecord && stage == RecoveryManifestReplacementStage.BeforeTemporaryFile && ++replacements == 2
+                    ? throw new IOException("Final restore record unavailable.") : Task.CompletedTask);
+            var failingPatches = new PatchService(workspace, failingStore, CancellationToken.None, (stage, _) =>
+                !failFinalRecord && stage == PatchCommitStage.Installed ? throw new IOException("Interrupted undo.") : Task.CompletedTask);
+            var session = new LocalRecoverySession(workspace, failingPatches, failingStore, CancellationToken.None);
+            var review = await session.ReviewAsync(sourceId, token);
+            try
+            {
+                await session.RestoreAsync(review.Preparation!, token);
+                throw new InvalidOperationException("Restore reported an interrupted write as successful.");
+            }
+            catch (RecoveryRestoreException error)
+            {
+                var record = await store.LoadAsync(error.ChangeId, token);
+                Assert(error.ChangeId != sourceId && error.RecordVerified != failFinalRecord, "The owner receives the new record identity and verification status.");
+                Assert(error.VerifiedState == (failFinalRecord ? "Committed" : "RolledBack") && File.Exists(file) != failFinalRecord,
+                    "The reported restore outcome agrees with the project file.");
+                Assert(record.Manifest.State == (failFinalRecord ? RecoveryRecordState.Applying : RecoveryRecordState.RolledBack),
+                    "The record on disk distinguishes incomplete finalization from a verified rollback.");
+            }
+        }
     }
 }

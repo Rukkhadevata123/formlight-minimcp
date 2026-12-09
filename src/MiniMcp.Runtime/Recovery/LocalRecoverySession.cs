@@ -22,6 +22,31 @@ public sealed record RecoveryRecordDetails(string ManifestJson, RecoveryPreviewR
 /// <summary>The new recovery record produced by a confirmed inverse patch.</summary>
 public sealed record RecoveryRestoreResult(Guid SourceChangeId, Guid ChangeId, string State, bool CleanupIncomplete);
 
+/// <summary>One inspection, with a confirmation available only for a complete conflict-free diff.</summary>
+public sealed record RecoveryReview(RecoveryPreviewResult Preview, LocalRecoveryPreparation? Preparation);
+
+/// <summary>A restore reached the write phase. Inspect its new record and verified file outcome.</summary>
+public sealed class RecoveryRestoreException : Exception
+{
+    internal RecoveryRestoreException(Guid changeId, PatchCommitOutcome outcome, bool recordVerified, Exception cause)
+        : base(cause.Message, cause)
+    {
+        ChangeId = changeId;
+        VerifiedState = outcome.VerifiedState.ToString();
+        CleanupIncomplete = !outcome.Installation.CleanupErrors.IsEmpty;
+        RecordVerified = recordVerified;
+    }
+
+    /// <summary>The new record to inspect after a write or finalization failure.</summary>
+    public Guid ChangeId { get; }
+    /// <summary>The verified state of the project files.</summary>
+    public string VerifiedState { get; }
+    /// <summary>Whether temporary files still need cleanup.</summary>
+    public bool CleanupIncomplete { get; }
+    /// <summary>Whether the final record was saved and read back.</summary>
+    public bool RecordVerified { get; }
+}
+
 /// <summary>The exact one-use preview that the local owner must confirm.</summary>
 public sealed class LocalRecoveryPreparation
 {
@@ -44,6 +69,9 @@ public sealed class LocalRecoverySession
     private readonly RecoveryRestoreService _restores;
     private readonly CancellationToken _stopping;
 
+    /// <summary>The project whose changes are visible in this session.</summary>
+    public string ProjectRoot => _store.ProjectRoot;
+
     internal LocalRecoverySession(ProjectWorkspace workspace, PatchService patches, RecoveryStore store, CancellationToken stopping)
     {
         _store = store;
@@ -54,6 +82,17 @@ public sealed class LocalRecoverySession
 
     /// <summary>Opens local maintenance while the MCP listener is stopped.</summary>
     public static LocalRecoverySession Open(RuntimeConfiguration configuration)
+    {
+        return Open(configuration.Workspace);
+    }
+
+    /// <summary>Opens offline history using the saved workspace paths independently of listener credentials or executables.</summary>
+    public static LocalRecoverySession Open(ConfigurationStore store, SettingsDocument document)
+    {
+        return Open(store.ResolveWorkspace(document.Settings, document.FilePath).Location);
+    }
+
+    private static LocalRecoverySession Open(WorkspaceLocation configuration)
     {
         var workspace = new ProjectWorkspace(ProjectWorkspace.ValidateRoot(configuration.ProjectRoot), configuration.SettingsFile);
         var store = new RecoveryStore(Guid.CreateVersion7(), configuration);
@@ -78,8 +117,15 @@ public sealed class LocalRecoverySession
     /// <summary>Prepares the complete inverse diff for local confirmation.</summary>
     public async Task<LocalRecoveryPreparation> PrepareAsync(Guid changeId, CancellationToken token = default)
     {
+        var review = await ReviewAsync(changeId, token);
+        return review.Preparation ?? throw new WorkspaceException("Restoration requires a complete conflict-free committed-record preview. Blocking reasons: " + string.Join(", ", review.Preview.Blockers));
+    }
+
+    /// <summary>Inspects the record once and binds any executable preparation to the displayed diff.</summary>
+    public async Task<RecoveryReview> ReviewAsync(Guid changeId, CancellationToken token = default)
+    {
         using var call = CancellationTokenSource.CreateLinkedTokenSource(token, _stopping);
-        return new(await _restores.PrepareAsync(changeId, call.Token));
+        return await _restores.ReviewAsync(changeId, call.Token);
     }
 
     /// <summary>Revalidates the confirmed preview and records its restoration as a new change.</summary>
@@ -87,9 +133,20 @@ public sealed class LocalRecoverySession
     {
         ArgumentNullException.ThrowIfNull(preparation);
         using var call = CancellationTokenSource.CreateLinkedTokenSource(token, _stopping);
-        var restored = await _restores.CommitAsync(preparation.Plan, call.Token);
+        RecoveryRestoreCommit restored;
+        try
+        {
+            restored = await _restores.CommitAsync(preparation.Plan, call.Token);
+        }
+        catch (RecoveryFinalizationException error)
+        {
+            throw new RecoveryRestoreException(error.Record.Manifest.ChangeId, error.Outcome, false, error);
+        }
         if (restored.Commit.Outcome.VerifiedState != PatchCommitState.Committed)
-            throw new RecordedPatchExecutionException(restored.Commit);
+        {
+            throw new RecoveryRestoreException(restored.Commit.Record.Manifest.ChangeId, restored.Commit.Outcome, true,
+                new RecordedPatchExecutionException(restored.Commit));
+        }
         var manifest = restored.Commit.Record.Manifest;
         return new(restored.SourceChangeId, manifest.ChangeId, manifest.State.ToString(), !restored.Commit.Outcome.Installation.CleanupErrors.IsEmpty);
     }

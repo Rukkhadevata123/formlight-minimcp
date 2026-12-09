@@ -1,0 +1,79 @@
+@page "/settings"
+@attribute [Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits RuntimePage
+
+<NavigationLock ConfirmExternalNavigation="Dirty" OnBeforeInternalNavigation="BeforeNavigationAsync" />
+<ConsoleShell State="@Snapshot.Status.ToString()" StatusText="@Snapshot.StatusText" ProtectDraftNavigation="true">
+    <h1>运行配置</h1>
+    <section class="panel">
+        <label class="field-label" for="settings-path">配置文件</label>
+        <div class="value-line">
+            <input id="settings-path" disabled="@_busy" @bind="_path" @bind:event="oninput" />
+            <button class="secondary" disabled="@_busy" @onclick="OpenAsync">打开配置</button>
+        </div>
+        <p class="muted">可输入另一份 v2 配置的路径。保存后，本管理端下次启动 MCP 时使用这份文件。</p>
+    </section>
+    @if (!Snapshot.PendingChanges.IsEmpty && Snapshot.Status == RuntimeStatus.Running)
+    {
+        var current = Snapshot;
+        <div class="panel pending">
+            <p>已保存配置，重启后生效。当前项目 <code>@current.Target?.ProjectRoot</code> · <code>@current.Target?.Endpoint</code></p>
+            <button disabled="@(_busy || Dirty)" @onclick="() => Controller.RestartAsync(current.RunId, current.SettingsVersion)">重启并应用配置</button>
+        </div>
+    }
+    @if (_document is not null)
+    {
+        <fieldset class="panel settings-fields" disabled="@(_busy || _path != _document.FilePath)">
+            <legend>项目与接入</legend>
+            <label>项目目录<input id="project-root" @bind="_fields.Project" @bind:event="oninput" /></label>
+            <label>监听端口<input id="listen-port" @ref="_portInput" inputmode="numeric" @bind="_fields.Port" @bind:event="oninput" /></label>
+            <label>认证方式<select id="auth-mode" @ref="_authInput" @bind="_fields.Mode"><option>Local</option><option>CloudflareAccess</option></select></label>
+            @if (_fields.Mode == "CloudflareAccess")
+            {
+                <label>公网 HTTPS 地址<input @bind="_fields.Origin" @bind:event="oninput" /></label>
+                <label>Cloudflare 团队名称<input @bind="_fields.Team" @bind:event="oninput" /></label>
+                <label>应用 AUD<input @bind="_fields.Audience" @bind:event="oninput" /></label>
+                <label class="check"><input type="checkbox" @ref="_tunnelInput" @bind="_fields.Tunnel" />启用受管隧道</label>
+                @if (_fields.Tunnel)
+                {
+                    <label>cloudflared 程序路径<input placeholder="自动查找" @bind="_fields.Executable" @bind:event="oninput" /></label>
+                    <label>隧道 token 文件路径<input @bind="_fields.TokenPath" @bind:event="oninput" /></label>
+                }
+            }
+            else
+            {
+                <p class="muted">本机凭据读取自配置文件同目录的 <code>local-mcp-token</code>。</p>
+            }
+        </fieldset>
+        <fieldset class="panel settings-fields" disabled="@(_busy || _path != _document.FilePath)">
+            <legend>工具与恢复</legend>
+            <label>Bash 程序路径<input @ref="_bashInput" placeholder="自动查找" @bind="_fields.Bash" @bind:event="oninput" /></label>
+            <label>恢复目录<input @ref="_recoveryInput" placeholder="使用平台默认目录" @bind="_fields.Recovery" @bind:event="oninput" /></label>
+        </fieldset>
+        @if (_checkedFields == _fields && _checkedTarget is { } target)
+        {
+            <section class="panel" aria-label="校验结果">
+                <strong>@(target.AuthenticationMode == "Local" ? "本机凭据已就绪" : "Cloudflare Access 配置已通过本机校验")</strong>
+                <dl><dt>项目目录</dt><dd><code>@target.ProjectRoot</code></dd><dt>Bash</dt><dd><code>@target.BashPath</code></dd>
+                    <dt>恢复目录</dt><dd><code>@target.RecoveryDirectory</code></dd></dl>
+            </section>
+        }
+        <div class="panel">
+            <p role="status">@(Dirty ? "有未保存的修改" : _document.Revision is null ? "新配置草稿" : "草稿与打开的版本一致")</p>
+            <div class="log-tools">
+                <button id="save-settings" disabled="@(_busy || _path != _document.FilePath)" @onclick="SaveAsync">保存并使用配置</button>
+                <button class="secondary" disabled="@(_busy || _path != _document.FilePath)" @onclick="CheckAsync">检查草稿与本机依赖</button>
+                <button class="secondary" disabled="@_busy" @onclick="ReloadAsync">放弃草稿并重载</button>
+                @if (_export is not null)
+                {
+                    <a href="@_export" download="settings.json">下载已保存配置</a>
+                }
+            </div>
+        </div>
+    }
+    @if (_message is not null)
+    {
+        <p class="panel" role="status" id="settings-message">@_message</p>
+    }
+</ConsoleShell>

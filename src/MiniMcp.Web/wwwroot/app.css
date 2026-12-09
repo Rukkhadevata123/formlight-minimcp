@@ -112,3 +112,31 @@ select, .sign-in input { min-width: 0; max-width: 100%; padding: .45rem; backgro
     nav a.active { outline: 1px solid Highlight; }
     .status::before { color: CanvasText; }
 }
+
+.pending { border-inline-start: 3px solid var(--accent); }
+.settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.settings-fields legend { font-weight: 650; padding-inline: .3rem; }
+.settings-fields label { display: grid; gap: .25rem; }
+.settings-fields .check { display: flex; align-items: center; gap: .5rem; }
+.settings-fields input:not([type=checkbox]), #settings-path {
+    width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: .35rem;
+    padding: .5rem; color: var(--text); background: var(--panel);
+}
+#settings-path { flex: 1 1 18rem; }
+.recovery-grid { display: grid; grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.record-row { padding: .7rem 0; border-top: 1px solid var(--border); }
+.record-row small { display: block; color: var(--muted); }
+.record-row [aria-current=true] { font-weight: 700; }
+.record-detail, .log-tools, #settings-message, #restore-result { overflow-wrap: anywhere; }
+.inverse-diff {
+    white-space: pre; overflow: auto; max-height: 55dvh; padding: .8rem; tab-size: 4;
+    border: 1px solid var(--border); background: var(--canvas); font: 13px/1.55 Consolas, ui-monospace, monospace;
+}
+.inverse-diff .addition { color: var(--running); }
+.inverse-diff .removal { color: var(--error); }
+.inverse-diff .metadata { color: var(--muted); }
+@media (max-width: 859px) { .recovery-grid { display: block; } }
+@media (max-width: 640px) {
+    .settings-fields { grid-template-columns: minmax(0, 1fr); }
+    nav { flex-wrap: wrap; }
+}

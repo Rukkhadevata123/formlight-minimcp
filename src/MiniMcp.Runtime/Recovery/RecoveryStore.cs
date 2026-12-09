@@ -11,16 +11,22 @@ internal sealed partial class RecoveryStore
 {
     public const string ManifestFileName = "manifest.json";
     private static readonly SemaphoreSlim Writes = new(1, 1);
-    private readonly RuntimeConfiguration _configuration;
+    private readonly WorkspaceLocation _configuration;
     private readonly RecoveryStorageGuard _guard;
     private readonly Func<RecoveryPreparationStage, RecoveryDraft, Task>? _checkpoint;
 
     internal Guid RunId { get; }
     internal string ProjectRoot => _configuration.ProjectRoot;
 
-    public RecoveryStore(Guid runId, RuntimeConfiguration configuration) : this(runId, configuration, null) { }
-    internal RecoveryStore(Guid runId, RuntimeConfiguration configuration, Func<RecoveryPreparationStage, RecoveryDraft, Task>? checkpoint,
+    internal RecoveryStore(Guid runId, RuntimeConfiguration configuration, Func<RecoveryPreparationStage, RecoveryDraft, Task>? checkpoint = null,
         Func<RecoveryManifestReplacementStage, string, Task>? replacementCheckpoint = null)
+        : this(runId, configuration.Workspace)
+    {
+        _checkpoint = checkpoint;
+        _replacementCheckpoint = replacementCheckpoint;
+    }
+
+    internal RecoveryStore(Guid runId, WorkspaceLocation configuration)
     {
         if (runId == Guid.Empty)
             throw new ArgumentException("A run ID is required.", nameof(runId));
@@ -28,8 +34,6 @@ internal sealed partial class RecoveryStore
         RunId = runId;
         _configuration = configuration;
         _guard = new(configuration);
-        _checkpoint = checkpoint;
-        _replacementCheckpoint = replacementCheckpoint;
     }
 
     public async Task<PreparedRecord> PrepareAsync(PatchPlan plan, CancellationToken cancellationToken = default)

@@ -76,7 +76,7 @@ internal sealed class RecoveryStorageGuard
     private readonly string _projectRoot;
     private readonly string _directory;
 
-    public RecoveryStorageGuard(RuntimeConfiguration configuration)
+    public RecoveryStorageGuard(WorkspaceLocation configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         _projectRoot = Normalized(configuration.ProjectRoot);

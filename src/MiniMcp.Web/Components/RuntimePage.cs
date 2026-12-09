@@ -11,6 +11,13 @@ public abstract class RuntimePage : ComponentBase, IAsyncDisposable
     [Inject]
     private protected RuntimeController Controller { get; set; } = null!;
     private protected RuntimeSnapshot Snapshot { get; private set; } = new();
+    private protected CancellationToken PageClosed { get; }
+
+    /// <summary>Captures the page lifetime for asynchronous management operations.</summary>
+    protected RuntimePage()
+    {
+        PageClosed = _closed.Token;
+    }
 
     /// <inheritdoc/>
     protected override void OnInitialized()
@@ -25,8 +32,9 @@ public abstract class RuntimePage : ComponentBase, IAsyncDisposable
             await foreach (var snapshot in Controller.WatchAsync(token))
             {
                 Snapshot = snapshot;
-                StateHasChanged();
                 await OnSnapshotAsync(snapshot, token);
+                if (!token.IsCancellationRequested)
+                    StateHasChanged();
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

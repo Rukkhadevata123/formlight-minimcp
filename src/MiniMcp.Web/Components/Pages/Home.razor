@@ -20,6 +20,9 @@
             <div class="actions">
                 @switch (snapshot.Status)
                 {
+                    case RuntimeStatus.Stopped when _missingSettings:
+                        <a href="/settings" data-enhance-nav="false">前往设置创建配置</a>
+                        break;
                     case RuntimeStatus.Stopped:
                     case RuntimeStatus.StartFailed:
                         <button @onclick="() => Controller.StartRunAsync(runId)">@(stopped ? "启动服务" : "重试启动")</button>
@@ -42,10 +45,20 @@
         @if (stopped && _previewError is not null)
         {
             <p class="error" role="status">@_previewError</p>
+            <a href="/settings" data-enhance-nav="false">打开运行配置</a>
         }
         <p class="account">执行账号 <code>@Environment.UserName</code> · <code>read_file</code> · <code>bash</code> · <code>apply_patch</code></p>
         <p class="muted">Bash 可访问此账号可用的文件、程序和网络。补丁恢复仅覆盖 apply_patch 写入的修改。</p>
     </section>
+
+    @if (snapshot.Status == RuntimeStatus.Running && !snapshot.PendingChanges.IsEmpty)
+    {
+        <section class="panel pending" id="pending-settings">
+            <h2>已保存配置，待重启</h2>
+            <ul>@foreach (var change in snapshot.PendingChanges) { <li>@change</li> }</ul>
+            <button @onclick="() => Controller.RestartAsync(runId, snapshot.SettingsVersion)">重启并应用配置</button>
+        </section>
+    }
 
     @if (snapshot.Error is not null)
     {
@@ -57,6 +70,7 @@
                 <LogList Entries="recent" />
             }
             <a href="@($"/logs?runId={runId:D}")">在运行日志中查看详情 →</a>
+            <a href="/settings?section=network" data-enhance-nav="false">查看运行配置</a>
         </section>
     }
 
@@ -140,23 +154,28 @@
     private RunTarget? _savedTarget;
     private string? _previewError;
     private Guid? _previewRunId;
+    private long _previewVersion;
     private bool _previewLoaded;
+    private bool _missingSettings;
 
     private protected override async Task OnSnapshotAsync(RuntimeSnapshot snapshot, CancellationToken token)
     {
-        if (snapshot.Status != RuntimeStatus.Stopped || (_previewLoaded && snapshot.RunId == _previewRunId))
+        if (snapshot.Status != RuntimeStatus.Stopped || (_previewLoaded && snapshot.RunId == _previewRunId && snapshot.SettingsVersion == _previewVersion))
             return;
 
         _previewLoaded = true;
         _previewRunId = snapshot.RunId;
+        _previewVersion = snapshot.SettingsVersion;
         try
         {
             _savedTarget = await Controller.LoadSavedTargetAsync(token);
             _previewError = null;
+            _missingSettings = false;
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {
             _savedTarget = null;
+            _missingSettings = error.InnerException is FileNotFoundException missing && missing.FileName == Controller.SelectedFile;
             _previewError = RuntimeSnapshot.DescribeStartError(error, null);
         }
         StateHasChanged();

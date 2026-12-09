@@ -29,6 +29,8 @@ internal sealed record RuntimeSnapshot(RuntimeStatus Status = RuntimeStatus.Stop
     RunTarget? Target = null, DateTimeOffset? StartedAt = null, TunnelSnapshot? Tunnel = null, string? Error = null)
 {
     internal ImmutableArray<RuntimeLogEntry> Logs { get; init; } = [];
+    internal long SettingsVersion { get; init; }
+    internal ImmutableArray<string> PendingChanges { get; init; } = [];
     internal bool CanStart => Status is RuntimeStatus.Stopped or RuntimeStatus.StartFailed;
     internal bool CanStop => Status is RuntimeStatus.Running or RuntimeStatus.CleanupRequired;
     internal string StatusText => Status switch

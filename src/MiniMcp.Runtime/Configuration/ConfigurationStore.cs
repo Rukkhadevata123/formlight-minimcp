@@ -11,16 +11,16 @@ namespace MiniMcp.Configuration;
 public class ConfigurationException(string message, Exception? innerException = null)
     : Exception(message, innerException);
 
+internal sealed record WorkspaceLocation(string SettingsFile, string ProjectRoot, string RecoveryDirectory);
+
 /// <summary>Resolved settings for one local MCP listener.</summary>
 public sealed class RuntimeConfiguration
 {
-    internal RuntimeConfiguration(string settingsFile, string projectRoot, int port, string recoveryDirectory,
+    internal RuntimeConfiguration(WorkspaceLocation workspace, int port,
         string bashPath, LocalCredential? credential, AccessApplication? access, ManagedTunnelSettings? tunnel)
     {
-        SettingsFile = settingsFile;
-        ProjectRoot = projectRoot;
+        Workspace = workspace;
         Port = port;
-        RecoveryDirectory = recoveryDirectory;
         BashPath = bashPath;
         Credential = credential;
         Access = access;
@@ -28,16 +28,16 @@ public sealed class RuntimeConfiguration
     }
 
     /// <summary>The absolute path of the settings file used to load this configuration.</summary>
-    public string SettingsFile { get; }
+    public string SettingsFile => Workspace.SettingsFile;
 
     /// <summary>The absolute path of the validated project directory.</summary>
-    public string ProjectRoot { get; }
+    public string ProjectRoot => Workspace.ProjectRoot;
 
     /// <summary>The configured TCP port for the loopback listener.</summary>
     public int Port { get; }
 
     /// <summary>The absolute path reserved for recovery records.</summary>
-    public string RecoveryDirectory { get; }
+    public string RecoveryDirectory => Workspace.RecoveryDirectory;
 
     /// <summary>The resolved executable used for each Bash call.</summary>
     public string BashPath { get; }
@@ -52,6 +52,7 @@ public sealed class RuntimeConfiguration
     public bool ManagedTunnelEnabled => Tunnel is not null;
 
     internal LocalCredential? Credential { get; }
+    internal WorkspaceLocation Workspace { get; }
     internal AccessApplication? Access { get; }
     internal ManagedTunnelSettings? Tunnel { get; }
 }
@@ -86,18 +87,37 @@ public sealed partial class ConfigurationStore
         CancellationToken cancellationToken = default)
     {
         var document = await ReadSettingsAsync(path, workingDirectory, cancellationToken);
-        var settingsFile = document.FilePath;
-        var settings = document.Settings;
-        var (root, recovery, bash, access, tunnel) = ResolveSettings(settings, settingsFile);
-        var credentialFile = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
-        var credential = access is null ? await LocalCredential.LoadAsync(credentialFile, cancellationToken) : null;
-        return new RuntimeConfiguration(settingsFile, root, settings.Port, recovery, bash, credential, access, tunnel);
+        return await ValidateDraftAsync(document, cancellationToken);
     }
 
-    private (string Root, string Recovery, string Bash, AccessApplication? Access, ManagedTunnelSettings? Tunnel)
+    /// <summary>Checks the draft and its local dependencies without writing the settings file.</summary>
+    public async Task<RuntimeConfiguration> ValidateDraftAsync(SettingsDocument document, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var settingsFile = document.FilePath;
+        var settings = document.Settings;
+        var (workspace, bash, access, tunnel) = ResolveSettings(settings, settingsFile);
+        var credentialFile = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
+        var credential = access is null ? await LocalCredential.LoadAsync(credentialFile, cancellationToken) : null;
+        return new RuntimeConfiguration(workspace, settings.Port, bash, credential, access, tunnel);
+    }
+
+    private (WorkspaceLocation Workspace, string Bash, AccessApplication? Access, ManagedTunnelSettings? Tunnel)
         ResolveSettings(McpSettings settings, string settingsFile)
     {
+        var (workspace, tokenFile) = ResolveWorkspace(settings, settingsFile);
+        var configuredBash = string.IsNullOrEmpty(settings.BashPath) ? null
+            : ResolveRelativeTo(settings.BashPath, settingsFile, "bashPath");
+        var access = AccessApplication.From(settings.Authentication);
+        var tunnel = ResolveTunnel(settings.Tunnel, access, settingsFile, tokenFile);
+        return (workspace, BashExecutable.Find(configuredBash), access, tunnel);
+    }
+
+    internal (WorkspaceLocation Location, string? TunnelCredential) ResolveWorkspace(McpSettings settings, string settingsFile)
+    {
         ValidateSettings(settings);
+        if (!Path.IsPathFullyQualified(settingsFile))
+            throw new ConfigurationException("The settings draft requires an absolute file path.");
         var projectPath = ResolveRelativeTo(settings.ProjectRoot, settingsFile, "projectRoot");
 
         string root;
@@ -131,18 +151,16 @@ public sealed partial class ConfigurationStore
         if (ProjectWorkspace.ContainsPath(root, credentialFile))
             throw new ConfigurationException("Keep the settings and local credential files outside the project root.");
 
-        var configuredBash = string.IsNullOrEmpty(settings.BashPath) ? null
-            : ResolveRelativeTo(settings.BashPath, settingsFile, "bashPath");
-        var access = AccessApplication.From(settings.Authentication);
-        var tunnel = ResolveTunnel(settings.Tunnel, access, settingsFile, root, recovery);
-        return (root, recovery, BashExecutable.Find(configuredBash), access, tunnel);
+        var workspace = new WorkspaceLocation(settingsFile, root, recovery);
+        var tokenFile = settings.Tunnel.Enabled ? ResolveTunnelCredentialLocation(settings.Tunnel, workspace) : null;
+        return (workspace, tokenFile);
     }
 
     /// <summary>Reads editable settings and the revision required to save them.</summary>
     public async Task<SettingsDocument> ReadSettingsAsync(string? path, string workingDirectory,
         CancellationToken cancellationToken = default)
     {
-        var file = path is null ? _paths.SettingsFile : Resolve(path, workingDirectory, "--config");
+        var file = ResolveSettingsPath(path, workingDirectory);
         try
         {
             ProjectWorkspace.RejectLinksInPath(file);
@@ -158,6 +176,12 @@ public sealed partial class ConfigurationStore
         {
             throw new ConfigurationException($"Cannot load '{file}': {error.Message}", error);
         }
+    }
+
+    /// <summary>Resolves the selected file for both opening and creating drafts.</summary>
+    public string ResolveSettingsPath(string? path, string workingDirectory)
+    {
+        return path is null ? _paths.SettingsFile : Resolve(path, workingDirectory, "--config");
     }
 
     private static void ValidateSettings(McpSettings settings)

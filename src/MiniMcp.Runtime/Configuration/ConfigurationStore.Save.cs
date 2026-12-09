@@ -6,6 +6,13 @@ namespace MiniMcp.Configuration;
 
 public sealed partial class ConfigurationStore
 {
+    /// <summary>Exports only the v2 settings fields, using the same format as an on-disk save.</summary>
+    public static byte[] ExportSettings(McpSettings settings)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(settings, JsonOptions);
+        return bytes.Length <= MaxConfigurationBytes ? bytes : throw new ConfigurationException($"Settings exceed the {MaxConfigurationBytes}-byte limit.");
+    }
+
     /// <summary>Validates a v2 draft and atomically publishes it if its disk revision still matches.</summary>
     public async Task<SettingsDocument> SaveSettingsAsync(SettingsDocument draft, CancellationToken cancellationToken = default)
     {
@@ -14,9 +21,7 @@ public sealed partial class ConfigurationStore
             throw new ConfigurationException("The settings draft requires an absolute file path.");
         var file = Path.GetFullPath(draft.FilePath);
         ResolveSettings(draft.Settings, file);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(draft.Settings, JsonOptions);
-        if (bytes.Length > MaxConfigurationBytes)
-            throw new ConfigurationException($"Settings exceed the {MaxConfigurationBytes}-byte limit.");
+        var bytes = ExportSettings(draft.Settings);
 
         var directory = Path.GetDirectoryName(file)!;
         var staged = Path.Combine(directory, $".minimcp-{Guid.NewGuid():N}.tmp");

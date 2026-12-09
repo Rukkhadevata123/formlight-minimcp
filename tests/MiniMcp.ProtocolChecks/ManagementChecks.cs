@@ -7,7 +7,7 @@ using MiniMcp.Configuration;
 using MiniMcp.Web;
 using static Check;
 
-internal static class ManagementChecks
+internal static partial class ManagementChecks
 {
     // Only the browser fixture uses the configured port. The protocol suite uses OS-assigned ports.
     internal static Task<int> RunBrowserHostAsync(string[] args)

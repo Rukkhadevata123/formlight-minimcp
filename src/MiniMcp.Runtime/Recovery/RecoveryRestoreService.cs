@@ -56,7 +56,7 @@ internal sealed class RecoveryRestoreService
         _previews = previews;
     }
 
-    public async Task<RecoveryRestorePlan> PrepareAsync(Guid changeId, CancellationToken cancellationToken = default)
+    public async Task<RecoveryReview> ReviewAsync(Guid changeId, CancellationToken cancellationToken = default)
     {
         if (changeId == Guid.Empty)
             throw new ArgumentException("A nonempty recovery record ID is required.", nameof(changeId));
@@ -64,7 +64,7 @@ internal sealed class RecoveryRestoreService
         using var lease = await _workspace.Mutations.EnterAsync(cancellationToken);
         var inspection = await _previews.InspectUnderLockAsync(changeId, cancellationToken).ConfigureAwait(false);
         if (!inspection.Preview.Blockers.IsEmpty || inspection.Preview.Diff is null)
-            throw new WorkspaceException("Restoration requires a complete conflict-free committed-record preview. Blocking reasons: " + string.Join(", ", inspection.Preview.Blockers));
+            return new(inspection.Preview, null);
 
         var plan = CreatePatchPlan(inspection.Changes);
         var executable = await Task.Run(() => PatchDiffBuilder.Create(plan, cancellationToken), cancellationToken).ConfigureAwait(false);
@@ -72,7 +72,7 @@ internal sealed class RecoveryRestoreService
             throw new InvalidOperationException("The restore plan does not reproduce the complete reviewed diff.");
 
         cancellationToken.ThrowIfCancellationRequested();
-        return new(this, inspection, plan);
+        return new(inspection.Preview, new LocalRecoveryPreparation(new(this, inspection, plan)));
     }
 
     public async Task<RecoveryRestoreCommit> CommitAsync(RecoveryRestorePlan preparation, CancellationToken cancellationToken = default)

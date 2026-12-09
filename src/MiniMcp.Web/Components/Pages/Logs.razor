@@ -11,7 +11,7 @@
     var selectedText = string.Join(Environment.NewLine, filtered.Where(log => _selected.Contains(log.Sequence)).Select(log => log.ExportLine));
 }
 
-<ConsoleShell State="@Snapshot.Status.ToString()" StatusText="@Snapshot.StatusText">
+<ConsoleShell State="@Snapshot.Status.ToString()" StatusText="@Snapshot.StatusText" PendingRestart="@(!Snapshot.PendingChanges.IsEmpty)">
     <div class="section-header"><h1>运行日志</h1><a href="/">← 返回概览</a></div>
     <section class="panel log-panel">
         <div class="log-toolbar">

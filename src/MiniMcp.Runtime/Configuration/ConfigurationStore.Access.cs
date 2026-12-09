@@ -55,10 +55,9 @@ internal sealed record ManagedTunnelSettings(string Executable, string TokenFile
 
 public sealed partial class ConfigurationStore
 {
-    private static ManagedTunnelSettings? ResolveTunnel(TunnelSettings settings, AccessApplication? access, string file,
-        string project, string recovery)
+    private static ManagedTunnelSettings? ResolveTunnel(TunnelSettings settings, AccessApplication? access, string file, string? tokenFile)
     {
-        if (!settings.Enabled)
+        if (tokenFile is null)
             return null;
         if (access is null)
             throw new ConfigurationException("A managed tunnel requires CloudflareAccess.");
@@ -68,16 +67,21 @@ public sealed partial class ConfigurationStore
         if (executable is null || !BashExecutable.CanExecute(executable))
             throw new ConfigurationException("Cannot locate cloudflared. Set tunnel.executablePath to its executable.");
 
-        var token = ResolveRelativeTo(settings.TokenFilePath, file, "tunnel.tokenFilePath");
-        if (ProjectWorkspace.ContainsPath(project, token) || ProjectWorkspace.ContainsPath(recovery, token)
-            || ProjectWorkspace.SamePath(file, token)
-            || ProjectWorkspace.SamePath(token, Path.Combine(Path.GetDirectoryName(file)!, LocalCredential.FileName)))
-        {
-            throw new ConfigurationException("Keep the tunnel credential separate from the project, settings, local credential and recovery storage.");
-        }
-        var tunnel = new ManagedTunnelSettings(executable, token);
+        var tunnel = new ManagedTunnelSettings(executable, tokenFile);
         tunnel.CheckCredential();
         return tunnel;
+    }
+
+    private static string ResolveTunnelCredentialLocation(TunnelSettings settings, WorkspaceLocation workspace)
+    {
+        var file = workspace.SettingsFile;
+        var token = ResolveRelativeTo(settings.TokenFilePath, file, "tunnel.tokenFilePath");
+        var overlaps = ProjectWorkspace.ContainsPath(workspace.ProjectRoot, token) || ProjectWorkspace.ContainsPath(workspace.RecoveryDirectory, token)
+            || ProjectWorkspace.SamePath(file, token)
+            || ProjectWorkspace.SamePath(token, Path.Combine(Path.GetDirectoryName(file)!, LocalCredential.FileName));
+        return overlaps
+            ? throw new ConfigurationException("Keep the tunnel credential separate from the project, settings, local credential and recovery storage.")
+            : token;
     }
 
     private static string? FindCloudflared()
