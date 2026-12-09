@@ -1,0 +1,124 @@
+name: CI and Release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify and package (${{ matrix.platform }})
+    if: github.event_name != 'push' || !github.event.deleted
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x64
+            archive: minimcp-linux-x64.tar.gz
+          - os: windows-2025
+            platform: win-x64
+            archive: minimcp-win-x64.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Restore and analyze
+        run: |
+          dotnet restore MiniMcp.slnx
+          dotnet build MiniMcp.slnx -c Release --no-restore --no-incremental -p:AnalysisModeStyle=Recommended -warnaserror
+          dotnet format style MiniMcp.slnx --no-restore --verify-no-changes --severity warn
+      - name: Run protocol and runtime checks
+        run: dotnet run --project tests/MiniMcp.ProtocolChecks -c Release --no-build
+
+      - name: Publish CLI and web host
+        run: |
+          dotnet publish src/MiniMcp.Cli -c Release --no-build --no-restore --no-self-contained -o artifacts/stage/cli
+          dotnet publish src/MiniMcp.Web -c Release --no-build --no-restore --no-self-contained -o artifacts/stage/web
+          cp LICENSE artifacts/stage/
+
+      - name: Verify Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          tar -czf artifacts/minimcp-linux-x64.tar.gz -C artifacts/stage cli web LICENSE
+          mkdir artifacts/unpacked
+          tar -xzf artifacts/minimcp-linux-x64.tar.gz -C artifacts/unpacked
+          unpacked="$PWD/artifacts/unpacked"
+          cd "$RUNNER_TEMP"
+          "$unpacked/cli/minimcp" --help
+          "$unpacked/web/MiniMcp.Web" --port 18765 > web-smoke.log 2>&1 &
+          host_pid=$!
+          trap 'kill "$host_pid" 2>/dev/null || true; wait "$host_pid" || true' EXIT
+          url=http://127.0.0.1:18765
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$url/sign-in" -o sign-in.html
+          grep -Eq 'href="[^"]+\.css"' sign-in.html
+          grep -Eq 'src="[^"]+\.js"' sign-in.html
+          grep -oE '(href|src)="[^"]+\.(css|js)"' sign-in.html | cut -d '"' -f 2 |
+            while IFS= read -r asset; do
+              status=$(curl -fsS -o /dev/null -w '%{http_code}' "$url/${asset#/}")
+              test "$status" = 200
+            done
+
+      - name: Verify Windows archive and browser scenarios
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          [IO.Compression.ZipFile]::CreateFromDirectory('artifacts/stage', 'artifacts/minimcp-win-x64.zip')
+          [IO.Compression.ZipFile]::ExtractToDirectory('artifacts/minimcp-win-x64.zip', 'artifacts/unpacked')
+          ./artifacts/unpacked/cli/minimcp.exe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $web = './artifacts/unpacked/web/MiniMcp.Web.exe'
+          ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web
+          ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -ManagedTunnel
+          ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -PortConflict
+          ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -SettingsRecovery
+          ./tests/browser-check.ps1 -Configuration Release -CleanupFault
+
+      - name: Upload verified archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.archive }}
+          path: artifacts/${{ matrix.archive }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: minimcp-*
+          path: dist
+          merge-multiple: true
+          skip-decompress: true
+      - name: Publish the tested assets
+        working-directory: dist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=(minimcp-win-x64.zip minimcp-linux-x64.tar.gz)
+          sha256sum "${assets[@]}" > SHA256SUMS
+          flags=(--verify-tag --generate-notes)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${flags[@]}" "${assets[@]}" SHA256SUMS

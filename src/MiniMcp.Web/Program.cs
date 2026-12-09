@@ -19,7 +19,12 @@ internal static class ManagementHost
 {
     internal static async Task<int> RunAsync(string[] args, Func<RuntimeConfiguration, CancellationToken, Guid?, Task<McpRuntime>> startRuntime)
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ApplicationName = typeof(App).Assembly.GetName().Name });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = args,
+            ApplicationName = typeof(App).Assembly.GetName().Name,
+            ContentRootPath = AppContext.BaseDirectory
+        });
         var port = builder.Configuration.GetValue("port", 8765);
         if (port is < 1 or > 65535)
         {

@@ -1,12 +1,18 @@
 param(
     [switch]$ManagedTunnel, [switch]$PortConflict, [switch]$CleanupFault, [switch]$SettingsRecovery,
-    [string]$ChromePath = "$env:ProgramFiles/Google/Chrome/Application/chrome.exe"
+    [string]$ChromePath = "$env:ProgramFiles/Google/Chrome/Application/chrome.exe",
+    [string]$PublishedWebPath,
+    [ValidateSet('Debug','Release')][string]$Configuration = 'Debug'
 )
 $ErrorActionPreference = 'Stop'
 if (@($ManagedTunnel, $PortConflict, $CleanupFault, $SettingsRecovery).Where({ $_.IsPresent }).Count -gt 1) {
     throw 'Select one browser scenario per invocation.'
 }
 $repo = Split-Path -Parent $PSScriptRoot
+if ($PublishedWebPath) {
+    if ($CleanupFault) { throw 'CleanupFault uses its own test host.' }
+    $PublishedWebPath = (Resolve-Path -LiteralPath $PublishedWebPath).Path
+}
 if (-not (Test-Path -LiteralPath $ChromePath -PathType Leaf)) { throw "Chrome not found at '$ChromePath'. Supply -ChromePath." }
 $ChromePath = (Resolve-Path -LiteralPath $ChromePath).Path
 $fixture = [IO.Directory]::CreateTempSubdirectory('minimcp-browser-')
@@ -37,7 +43,7 @@ function Start-CheckProcess([string]$Exe, [string[]]$Arguments, [bool]$CaptureOu
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $CaptureOutput
     $start.RedirectStandardError = $true
-    $start.WorkingDirectory = Join-Path $repo 'src/MiniMcp.Web'
+    $start.WorkingDirectory = $fixture.FullName
     foreach ($arg in $Arguments) { $start.ArgumentList.Add($arg) }
     foreach ($key in $Environment.Keys) { $start.Environment[$key] = $Environment[$key] }
     return [Diagnostics.Process]::Start($start)
@@ -168,18 +174,23 @@ try {
         $model.authentication = @{ mode = 'CloudflareAccess'; publicOrigin = 'https://mcp.example.test'; team = 'fixture'; audience = 'fixture-app' }
         $model.tunnel = @{
             enabled = $true
-            executablePath = Join-Path $repo 'tests/MiniMcp.ProtocolChecks/bin/Debug/net11.0/MiniMcp.ProtocolChecks.exe'
+            executablePath = Join-Path $repo "tests/MiniMcp.ProtocolChecks/bin/$Configuration/net11.0/MiniMcp.ProtocolChecks.exe"
             tokenFilePath = $marker
         }
     }
     $model | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $settings -Encoding utf8
 
-    $dll = Join-Path $repo 'src/MiniMcp.Web/bin/Debug/net11.0/MiniMcp.Web.dll'
+    $dll = Join-Path $repo "src/MiniMcp.Web/bin/$Configuration/net11.0/MiniMcp.Web.dll"
     $program = @($dll)
     if ($CleanupFault) {
-        $program = @((Join-Path $repo 'tests/MiniMcp.ProtocolChecks/bin/Debug/net11.0/MiniMcp.ProtocolChecks.dll'), '--cleanup-fixture')
+        $program = @((Join-Path $repo "tests/MiniMcp.ProtocolChecks/bin/$Configuration/net11.0/MiniMcp.ProtocolChecks.dll"), '--cleanup-fixture')
     }
-    $server = Start-CheckProcess 'dotnet' ($program + @('--port', "$managementPort", '--config', $settings)) $true @{
+    $hostExe = 'dotnet'
+    if ($PublishedWebPath) {
+        $hostExe = $PublishedWebPath
+        $program = @()
+    }
+    $server = Start-CheckProcess $hostExe ($program + @('--port', "$managementPort", '--config', 'settings.json')) $true @{
         Kestrel__Endpoints__Extra__Url = "http://127.0.0.1:$extraPort"
     }
     $serverErrors = $server.StandardError.ReadToEndAsync()
@@ -233,6 +244,7 @@ try {
         $null = Eval $a 'document.querySelector("nav a[href=\"/\"]").click()'
     }
     $null = Wait-Page $a 'document.querySelector("#runtime-status")?.dataset.state === "Stopped"' 'tab A stopped state'
+    Assert-Check (Eval $a '!!getComputedStyle(document.documentElement).getPropertyValue("--panel").trim()') 'The application stylesheet did not load.'
     $b = Open-Tab
     $null = Wait-Page $b 'document.querySelector("#runtime-status")?.dataset.state === "Stopped"' 'tab B stopped state'
     Assert-Check (-not (Test-Listener $mcpPort)) 'The MCP listener was active before browser startup.'
