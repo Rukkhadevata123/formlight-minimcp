@@ -1,0 +1,108 @@
+@page "/"
+@attribute [Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject RuntimeController Controller
+@implements IAsyncDisposable
+
+<h1>MCP 服务</h1>
+@if (_snapshot is { } snapshot)
+{
+    var runId = snapshot.RunId;
+
+    <section class="panel" aria-label="服务状态">
+        <div class="service-header">
+            <p id="runtime-status" class="status" data-state="@snapshot.Status" role="status">@StatusText(snapshot.Status)</p>
+            <div class="actions">
+                <button type="button" disabled="@(!snapshot.CanStart)" @onclick="Controller.StartRunAsync">启动服务</button>
+                <button type="button" class="secondary" disabled="@(!snapshot.CanStop)"
+                        @onclick="() => Controller.StopRunAsync(runId)">停止服务</button>
+            </div>
+        </div>
+        @if (snapshot.CanStop)
+        {
+            <p class="muted">关闭标签页后，MCP 服务继续运行。</p>
+        }
+        @if (runId.HasValue)
+        {
+            <dl>
+                <dt>RunId</dt>
+                <dd><code id="run-id">@runId</code></dd>
+                @if (snapshot.Address is not null)
+                {
+                    <dt>MCP 地址</dt>
+                    <dd><code>@snapshot.Address</code></dd>
+                }
+                @if (snapshot.ProjectRoot is not null)
+                {
+                    <dt>项目目录</dt>
+                    <dd><code>@snapshot.ProjectRoot</code></dd>
+                }
+            </dl>
+        }
+    </section>
+
+    <section class="panel" aria-labelledby="log-heading">
+        <h2 id="log-heading">运行日志</h2>
+        @if (snapshot.Logs.IsEmpty)
+        {
+            <p class="muted">暂无运行记录。</p>
+        }
+        else
+        {
+            <ol class="logs">
+                @foreach (var log in snapshot.Logs)
+                {
+                    <li @key="log.Sequence">
+                        <time datetime="@log.At.ToString("O")">@log.At.ToString("HH:mm:ss")</time>
+                        <code title="@log.RunId">@(log.RunId.ToString("N")[^8..])</code>
+                        <span>@log.Message</span>
+                    </li>
+                }
+            </ol>
+        }
+    </section>
+}
+
+@code {
+    private readonly CancellationTokenSource _closed = new();
+    private Task _watch = Task.CompletedTask;
+    private RuntimeSnapshot? _snapshot;
+
+    protected override void OnInitialized()
+    {
+        _watch = WatchAsync(_closed.Token);
+    }
+
+    private async Task WatchAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var snapshot in Controller.WatchAsync(cancellationToken))
+            {
+                _snapshot = snapshot;
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Closing a circuit releases its subscription only.
+        }
+    }
+
+    async ValueTask IAsyncDisposable.DisposeAsync()
+    {
+        await _closed.CancelAsync();
+        await _watch;
+        _closed.Dispose();
+    }
+
+    private static string StatusText(RuntimeStatus status) => status switch
+    {
+        RuntimeStatus.Starting => "启动中",
+        RuntimeStatus.Running => "运行中",
+        RuntimeStatus.Stopping => "停止中",
+        RuntimeStatus.StartFailed => "启动失败",
+        RuntimeStatus.StopFailed => "停止失败",
+        _ => "已停止"
+    };
+}

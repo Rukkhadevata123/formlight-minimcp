@@ -1,6 +1,6 @@
 # formlight-minimcp
 
-MiniMcp 在本机通过 MCP 读取指定项目中的文件。当前实现提供 Windows 和 Linux 的 CLI，以及只读的 `read_file` 工具。
+MiniMcp 在本机通过 MCP 读取指定项目中的文件。当前实现提供 CLI、Blazor 本机管理页和只读的 `read_file` 工具。
 
 ## 构建与验收
 
@@ -58,3 +58,16 @@ dotnet run --project src/MiniMcp.Cli --no-build -- run --config ./settings.json
 启动后在同机客户端连接 `http://127.0.0.1:8000/mcp`，每次请求携带 `Authorization: Bearer <令牌>`，令牌使用 `local-mcp-token` 中的 64 个字符。`/healthz` 在同一端口提供基本存活检查。按 Ctrl+C 停止，Linux 上也可用 SIGTERM。Cloudflare Access 和受管隧道安排在后续阶段。
 
 工作区路径检查、行范围契约和 HTTP 验收场景迁自 `winui-final`，沿用 MIT 授权。
+
+## 浏览器管理
+
+用上面的 v2 `Local` 配置启动本机管理进程。将示例中的 `--config` 值替换为实际设置文件路径。
+
+```powershell
+$settingsFile = (Resolve-Path -LiteralPath ./settings.json).Path
+dotnet run --project src/MiniMcp.Web --no-build -- --config $settingsFile --port 8765
+```
+
+在 `http://127.0.0.1:8765` 输入终端显示的管理访问码，然后点击「启动服务」。`--port` 设置管理页端口，MCP 仍用设置文件中的端口。已经以 CLI 启动同一配置时，先退出 CLI 释放 MCP 端口。
+
+打开第二个标签页，两页会显示同一个 `RunId`。关闭所有管理标签页后，用携带 MCP Bearer 令牌的客户端调用 `read_file`。重新打开管理页时可以看到同一个 `RunId` 和保留的日志。点击「停止服务」后，管理页仍可访问，再启动会生成新的 `RunId`。退出管理进程会关闭它启动的 MCP 监听器。

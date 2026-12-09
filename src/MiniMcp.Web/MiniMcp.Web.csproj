@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../MiniMcp.Runtime/MiniMcp.Runtime.csproj" />
+  </ItemGroup>
+</Project>
