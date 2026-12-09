@@ -1,4 +1,6 @@
 using System.Text;
+using System.Collections.Immutable;
+using MiniMcp.Recovery;
 using MiniMcp.Configuration;
 
 namespace MiniMcp.Services.Workspace;
@@ -6,11 +8,15 @@ namespace MiniMcp.Services.Workspace;
 internal sealed class WorkspaceException(string message) : Exception(message);
 internal sealed record ReadResult(string Path, int StartLine, int EndLine, int TotalLines, bool Truncated, string Content);
 
-internal sealed class ProjectWorkspace(string root, string settingsFile)
+internal sealed record TextFile(ImmutableArray<byte> Bytes, string Text, bool HasBom, UnixFileMode? Mode, RecoveryFileIdentity Identity);
+internal sealed record TextLine(string Text, string Ending);
+
+internal sealed partial class ProjectWorkspace(string root, string settingsFile)
 {
-    private const int MaxFileBytes = 256 * 1024;
+    internal const int MaxFileBytes = 256 * 1024;
     private const int MaxOutputCharacters = 16_000;
-    private static readonly UTF8Encoding Utf8 = new(false, true);
+    internal static readonly UTF8Encoding Utf8 = new(false, true);
+    internal string Root => root;
     internal SemaphoreSlim Mutations { get; } = new(1, 1);
     private static readonly HashSet<string> PrivateNames =
     [
@@ -47,32 +53,24 @@ internal sealed class ProjectWorkspace(string root, string settingsFile)
         try
         {
             var bytes = await ReadOnlyFile.ReadAsync(file, MaxFileBytes, cancellationToken);
-            if (bytes.AsSpan().Contains((byte)0))
-                throw new WorkspaceException("Only UTF-8 text files are supported.");
-            var offset = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? Encoding.UTF8.Preamble.Length : 0;
-            text = Utf8.GetString(bytes, offset, bytes.Length - offset);
+            text = Decode(bytes, out _);
         }
         catch (FileSizeLimitException)
         {
             throw new WorkspaceException("File exceeds the 256 KiB limit.");
         }
-        catch (DecoderFallbackException)
-        {
-            throw new WorkspaceException("The file is not valid UTF-8 text.");
-        }
 
-        var relative = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
-        return SelectLines(relative, text, startLine, endLine);
+        return SelectLines(Relative(file), text, startLine, endLine);
     }
 
     internal string ResolveDirectory(string path)
     {
-        var full = ResolveProjectPath(path);
+        var full = ResolveProjectPath(root, path);
         RejectLinksInPath(full);
         return Directory.Exists(full) ? full : throw new WorkspaceException("workdir must name an existing project directory.");
     }
 
-    private string ResolveProjectPath(string path)
+    private static string ResolveProjectPath(string root, string path)
     {
         if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) || path.Contains('\\')
             || path.Contains(':') || path.Contains('\0'))
@@ -84,14 +82,21 @@ internal sealed class ProjectWorkspace(string root, string settingsFile)
         return ContainsPath(root, full) ? full : throw new WorkspaceException("The path is outside the project root.");
     }
 
-    private string ResolveFile(string path)
+    internal string ResolveFile(string path)
     {
-        var full = ResolveProjectPath(path);
+        var full = ResolvePath(root, path);
+        if (SamePath(full, settingsFile))
+            throw new WorkspaceException("The active settings file is private.");
+        RejectLinksInPath(full);
+        return full;
+    }
+
+    internal static string ResolvePath(string root, string path)
+    {
+        var full = ResolveProjectPath(root, path);
         var relative = Path.GetRelativePath(root, full);
         if (relative == ".")
             throw new WorkspaceException("The path must name a file.");
-        if (SamePath(full, settingsFile))
-            throw new WorkspaceException("The active settings file is private.");
 
         foreach (var part in relative.Split(Path.DirectorySeparatorChar))
         {
@@ -104,7 +109,6 @@ internal sealed class ProjectWorkspace(string root, string settingsFile)
             }
         }
 
-        RejectLinksInPath(full);
         return full;
     }
 

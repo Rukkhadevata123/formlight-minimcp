@@ -1,4 +1,7 @@
 using System.ComponentModel;
+using System.Text.Json;
+using MiniMcp.Recovery;
+using MiniMcp.Services.Patching;
 using MiniMcp.Services.Processes;
 using MiniMcp.Services.Workspace;
 using ModelContextProtocol;
@@ -7,8 +10,28 @@ using ModelContextProtocol.Server;
 namespace MiniMcp.Tools;
 
 [McpServerToolType]
-internal sealed class WorkspaceTools(ProjectWorkspace workspace, BashRunner bash)
+internal sealed class WorkspaceTools(ProjectWorkspace workspace, BashRunner bash, PatchService patches)
 {
+    [McpServerTool(Name = "apply_patch", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Apply a *** Begin Patch / *** End Patch batch with Add File, Update File, Move to or Delete File headers. "
+        + "Use relative project paths and exact @@ context. dry_run=true returns the full review diff without writing. "
+        + "Actual writes save backups first and return a recovery change ID. Oversized diffs are rejected.")]
+    public async Task<PatchApplyResult> ApplyPatch(string patch, CancellationToken cancellationToken, bool dry_run = false)
+    {
+        try
+        {
+            return await patches.ApplyAsync(patch, dry_run, cancellationToken);
+        }
+        catch (Exception error) when (error is WorkspaceException or RecordedPatchExecutionException or RecoveryFinalizationException)
+        {
+            throw new McpException(error.Message);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            throw new McpException("Could not validate project files or recovery storage. Check local storage and permissions.");
+        }
+    }
+
     [McpServerTool(Name = "bash", ReadOnly = false, Destructive = true, OpenWorld = true, UseStructuredContent = true)]
     [Description("Run one noninteractive Bash command with the service account's file and network access. "
         + "workdir is relative to the project root. Each call has closed stdin and a fresh shell. "

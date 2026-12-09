@@ -14,14 +14,14 @@ const string sampleName = "样例.txt";
 const string secondLine = "第二行\r\n";
 const string sample = "first\n" + secondLine + "third";
 
-string[] groups = [testName, "bash", "configuration"];
+string[] groups = [testName, "bash", "configuration", "apply_patch", "patch_faults"];
 if (args is ["--filter", var group] && groups.Contains(group))
 {
     groups = [group];
 }
 else if (args.Length != 0)
 {
-    Console.Error.WriteLine("Usage: MiniMcp.ProtocolChecks [--filter read_file|bash|configuration]");
+    Console.Error.WriteLine("Usage: MiniMcp.ProtocolChecks [--filter read_file|bash|configuration|apply_patch|patch_faults]");
     return 2;
 }
 
@@ -34,7 +34,7 @@ try
         Console.WriteLine($"RUN {name}");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         await CheckGroupAsync(fixture.CreateSubdirectory(name), name, deadline.Token);
-        Console.WriteLine(name == "configuration" ? $"PASS {name}" : $"PASS {name} (Streamable HTTP {protocolVersion})");
+        Console.WriteLine(name is "configuration" or "patch_faults" ? $"PASS {name}" : $"PASS {name} (Streamable HTTP {protocolVersion})");
     }
 }
 catch (Exception error)
@@ -88,8 +88,14 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
         await ConfigurationChecks.RunAsync(paths, settings, fixture, cancellationToken);
         return;
     }
+    if (group == "patch_faults")
+    {
+        await PatchFaultChecks.RunAsync(configuration, cancellationToken);
+        return;
+    }
     // Kestrel reserves the ephemeral port itself, so no test port probe can race a bind.
-    await using var runtime = await McpRuntime.StartAsync(configuration, port: 0, cancellationToken);
+    var runId = Guid.CreateVersion7();
+    await using var runtime = await McpRuntime.StartAsync(configuration, port: 0, cancellationToken, runId);
     using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
     using var health = await http.GetAsync(new Uri(runtime.Address, "/healthz"), cancellationToken);
     Assert(health.IsSuccessStatusCode, "The loopback /healthz endpoint is available.");
@@ -97,6 +103,15 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
     var endpoint = new Uri(runtime.Address, "/mcp");
     if (group == testName)
         await CheckAuthenticationAsync(http, endpoint, credential, cancellationToken);
+    if (group == "apply_patch")
+    {
+        using var request = CreateToolRequest(endpoint, "tools/call", "apply_patch",
+            new { patch = "*** Begin Patch\n*** Add File: nested/denied\n+denied\n*** End Patch" });
+        using var denied = await http.SendAsync(request, cancellationToken);
+        Assert(denied.StatusCode == HttpStatusCode.Unauthorized, "Direct patch calls require authentication.");
+        Assert(!Directory.Exists(paths.RecoveryDirectory) && !Directory.Exists(Path.Combine(project, "nested")),
+            "Denied patch created neither files nor records.");
+    }
     if (group == "bash")
     {
         using var request = CreateToolRequest(endpoint, "tools/call", "bash", new { command = "printf ran > unauthorized.txt" });
@@ -116,7 +131,13 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
         new McpClientOptions { ProtocolVersion = protocolVersion }, cancellationToken: cancellationToken);
 
     var tools = await client.ListToolsAsync(cancellationToken: cancellationToken);
-    Assert(tools.Select(tool => tool.Name).Order().SequenceEqual(["bash", testName]), "Expected exactly bash and read_file.");
+    Assert(tools.Select(tool => tool.Name).Order().SequenceEqual(["apply_patch", "bash", testName]),
+        "The authenticated catalog contains exactly apply_patch, bash and read_file.");
+    if (group == "apply_patch")
+    {
+        await PatchChecks.RunAsync(client, runtime.Recovery, configuration, runId, cancellationToken);
+        return;
+    }
     if (group == "bash")
     {
         await BashChecks.RunAsync(client, project, cancellationToken);

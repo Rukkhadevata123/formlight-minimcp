@@ -55,7 +55,7 @@ internal sealed class RuntimeController(
                 var configuration = await store.LoadAsync(settingsPath, workingDirectory, cancellationToken);
                 Publish(RuntimeStatus.Starting, runId, null, configuration.ProjectRoot,
                     $"正在绑定 127.0.0.1:{configuration.Port}。");
-                _runtime = await McpRuntime.StartAsync(configuration, cancellationToken);
+                _runtime = await McpRuntime.StartAsync(configuration, cancellationToken, runId);
                 var address = new Uri(_runtime.Address, "/mcp");
                 Publish(RuntimeStatus.Running, runId, address, configuration.ProjectRoot, $"MCP 已启动，正在监听 {address}。");
             }

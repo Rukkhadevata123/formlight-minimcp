@@ -1,0 +1,173 @@
+using System.Text;
+using System.Text.Json;
+using MiniMcp.Configuration;
+using MiniMcp.Recovery;
+using MiniMcp.Services.Workspace;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using static Check;
+
+internal static class PatchChecks
+{
+    private const string Batch = """
+        *** Begin Patch
+        *** Add File: nested/新增.md
+        +new
+        *** Update File: source.md
+        @@
+        -original
+        +edited
+        *** Update File: rename.md
+        *** Move to: nested/moved.md
+        *** Delete File: empty.md
+        *** End Patch
+        """;
+
+    internal static async Task RunAsync(McpClient client, LocalRecoverySession session, RuntimeConfiguration configuration,
+        Guid runId, CancellationToken token)
+    {
+        var root = configuration.ProjectRoot;
+        var source = Path.Combine(root, "source.md");
+        var empty = Path.Combine(root, "empty.md");
+        var rename = Path.Combine(root, "rename.md");
+        var moved = Path.Combine(root, "nested/moved.md");
+        var added = Path.Combine(root, "nested/新增.md");
+        byte[] original = [.. Encoding.UTF8.Preamble, .. "original\r\n"u8];
+        byte[] edited = [.. Encoding.UTF8.Preamble, .. "edited\r\n"u8];
+        await File.WriteAllBytesAsync(source, original, token);
+        await File.WriteAllBytesAsync(empty, [], token);
+        await File.WriteAllTextAsync(rename, "no final newline", token);
+        if (OperatingSystem.IsLinux())
+            File.SetUnixFileMode(rename, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        foreach (var invalid in new[] { "../outside", ".env", "missing.md" })
+        {
+            var batch = Batch.Replace("*** End Patch", $"*** Delete File: {invalid}\n*** End Patch", StringComparison.Ordinal);
+            var failure = await CallAsync(batch);
+            Assert(failure.IsError == true, $"Rejected batch ending in {invalid}.");
+            Assert((await File.ReadAllBytesAsync(source, token)).SequenceEqual(original), "Late preflight error leaves earlier files intact.");
+            Assert(!File.Exists(added) && !Directory.Exists(configuration.RecoveryDirectory), "Preflight has no side effects.");
+        }
+
+        var preview = Structured(await CallAsync(Batch, dryRun: true));
+        var forward = preview.GetProperty("diff").GetString()!;
+        Assert(preview.GetProperty("dryRun").GetBoolean() && preview.GetProperty("commit").ValueKind == JsonValueKind.Null,
+            "Dry run returns review data without a record.");
+        Assert(forward.Contains("original", StringComparison.Ordinal) && forward.Contains("edited", StringComparison.Ordinal)
+            && forward.Contains("CRLF", StringComparison.Ordinal), "Complete diff contains original and edited lines and endings.");
+        Assert(preview.GetProperty("changes").GetArrayLength() == 4, "All four operations are visible.");
+        Assert(!preview.TryGetProperty("risk", out _) && !preview.TryGetProperty("decision", out _), "Result uses the three-tool contract.");
+        Assert(!File.Exists(added) && File.Exists(empty) && File.Exists(rename), "Dry run preserves project entries.");
+        Assert((await session.ListAsync(token)).IsEmpty && !Directory.Exists(configuration.RecoveryDirectory), "Preview does not create history.");
+
+        await CheckQueuedCancellationAsync(client, root, token);
+        var applied = Structured(await CallAsync(Batch));
+        Assert(!File.Exists(Path.Combine(root, "queued.txt")) && (await session.ListAsync(token)).Length == 1,
+            "Cancelling a patch queued behind Bash created neither a file nor a record.");
+        var commit = applied.GetProperty("commit");
+        var changeId = commit.GetProperty("changeId").GetGuid();
+        Assert(commit.GetProperty("runId").GetGuid() == runId && commit.GetProperty("state").GetString() == "Committed",
+            "Successful write returns the host run and its finalized record.");
+        Assert(applied.GetProperty("diff").GetString() == forward, "Unchanged inputs produce the reviewed diff.");
+        Assert((await File.ReadAllBytesAsync(source, token)).SequenceEqual(edited), "Update preserves BOM and CRLF.");
+        Assert(File.Exists(moved) && !File.Exists(rename) && !File.Exists(empty) && File.Exists(added), "All four changes landed.");
+        var details = await session.ReadAsync(changeId, token);
+        Assert(details.Preview.Blockers.IsEmpty && details.Preview.Diff!.Contains("original", StringComparison.Ordinal),
+            "Local history provides a complete inverse diff.");
+        var stale = await session.PrepareAsync(changeId, token);
+        await File.WriteAllTextAsync(source, "owner's later edit", token);
+        try
+        {
+            await session.RestoreAsync(stale, token);
+            throw new InvalidOperationException("Restore overwrote a newer edit.");
+        }
+        catch (WorkspaceException) { }
+        var conflict = await session.ReadAsync(changeId, token);
+        Assert(conflict.Preview.Conflicts.Any(item => item.Path == "source.md" && item.Reason == "ContentChanged"),
+            "Local inspection identifies the conflicting path.");
+        Assert(await File.ReadAllTextAsync(source, token) == "owner's later edit" && (await session.ListAsync(token)).Length == 1,
+            "Stale confirmation preserves external content and creates no new record.");
+
+        await File.WriteAllBytesAsync(source, edited, token);
+        var confirmation = await session.PrepareAsync(changeId, token);
+        Assert(confirmation.Preview.Diff == details.Preview.Diff, "Confirmation is bound to the full inverse diff.");
+        var restored = await session.RestoreAsync(confirmation, token);
+        Assert(restored.SourceChangeId == changeId && restored.ChangeId != changeId && restored.State == "Committed",
+            "Restoration creates a distinct committed record.");
+        Assert((await File.ReadAllBytesAsync(source, token)).SequenceEqual(original), "Restore reproduces original bytes.");
+        Assert(File.Exists(empty) && new FileInfo(empty).Length == 0, "Restoration distinguishes empty and absent.");
+        Assert(!File.Exists(added) && !File.Exists(moved) && await File.ReadAllTextAsync(rename, token) == "no final newline",
+            "Restore undoes add and move.");
+        if (OperatingSystem.IsLinux())
+            Assert(File.GetUnixFileMode(rename).HasFlag(UnixFileMode.UserExecute), "Restore preserves execute permission.");
+
+        var maintenance = LocalRecoverySession.Open(configuration);
+        Assert((await maintenance.ListAsync(token)).Length == 2, "A standalone maintenance session reads persistent history.");
+        try
+        {
+            await session.RestoreAsync(confirmation, token);
+            throw new IOException("Replayed confirmation succeeded.");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("already been used", StringComparison.Ordinal)) { }
+
+        var redo = await maintenance.PrepareAsync(restored.ChangeId, token);
+        var backup = Directory.EnumerateFiles(Path.Combine(configuration.RecoveryDirectory, restored.ChangeId.ToString("N")),
+            "before-*.bin").First();
+        await File.WriteAllTextAsync(backup, "corrupt fixture backup", token);
+        try
+        {
+            await maintenance.RestoreAsync(redo, token);
+            throw new InvalidOperationException("A changed source backup was accepted after review.");
+        }
+        catch (InvalidDataException) { }
+        Assert((await File.ReadAllBytesAsync(source, token)).SequenceEqual(original) && !File.Exists(added),
+            "A changed source record prevents restoration before the workspace is touched.");
+        File.Delete(backup);
+        var catalog = await maintenance.ListAsync(token);
+        Assert(catalog.Single(row => row.ChangeId == restored.ChangeId).State == "Unavailable"
+            && catalog.Single(row => row.ChangeId == changeId).State == "Committed",
+            "One incomplete record can be listed alongside healthy records.");
+
+        async Task<CallToolResult> CallAsync(string patch, bool dryRun = false)
+        {
+            return await client.CallToolAsync("apply_patch", new Dictionary<string, object?>
+            {
+                ["patch"] = patch,
+                ["dry_run"] = dryRun
+            }, cancellationToken: token);
+        }
+    }
+
+    private static async Task CheckQueuedCancellationAsync(McpClient client, string root, CancellationToken token)
+    {
+        var active = client.CallToolAsync("bash", new Dictionary<string, object?>
+        {
+            ["command"] = "printf ready > gate.ready; while [ ! -f release ]; do sleep 0.02; done",
+            ["timeout_seconds"] = 10
+        }, cancellationToken: token).AsTask();
+        try
+        {
+            await BashChecks.WaitForMarkerAsync(root, "gate", token);
+            using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var queued = client.CallToolAsync("apply_patch", new Dictionary<string, object?>
+            {
+                ["patch"] = "*** Begin Patch\n*** Add File: queued.txt\n+queued\n*** End Patch"
+            }, cancellationToken: cancelled.Token).AsTask();
+            await Task.Delay(100, token);
+            Assert(!queued.IsCompleted, "Active Bash holds the shared workspace lock.");
+            await cancelled.CancelAsync();
+            try
+            {
+                await queued;
+                throw new InvalidOperationException("Queued patch ignored cancellation.");
+            }
+            catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, "release"), "", CancellationToken.None);
+            var completed = Structured(await active);
+            Assert(completed.GetProperty("exitCode").GetInt32() == 0, "Cancelling the queued patch leaves the active Bash call intact.");
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # formlight-minimcp
 
-MiniMcp 提供 CLI 和 Blazor 本机管理页。通过本机 Bearer 认证的 MCP 客户端可以用 `read_file` 分行读取项目文件，也可以用 `bash` 搜索、查询 Git 或运行构建。Bash 使用启动 MiniMcp 的系统账号，拥有该账号的文件、程序和网络访问权限。
+MiniMcp 提供 CLI 和 Blazor 本机管理页。通过本机 Bearer 认证的 MCP 客户端可以用 `read_file` 分行读取项目文件，用 `bash` 搜索、查询 Git 或运行构建，用 `apply_patch` 预览并应用带恢复记录的文本修改。Bash 使用启动 MiniMcp 的系统账号，拥有该账号的文件、程序和网络访问权限。
 
 ## 构建与验收
 
@@ -13,7 +13,7 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build
 dotnet package list --project MiniMcp.slnx --include-transitive --no-restore
 ```
 
-检查使用临时 v2 配置和独立 SDK 客户端。可在测试命令末尾加 `-- --filter read_file`、`-- --filter bash` 或 `-- --filter configuration` 单独运行一组。前两组通过真实 HTTP 核对认证、工具发现和执行结果，显示协议版本 `2026-07-28`。配置组验证项目选择、恢复目录、保存和旧草稿冲突。Bash 集成检查还需要 Git，以及 Bash 的 `PATH` 中可用的 rg 或 grep。
+检查使用临时 v2 配置和项目。可在测试命令末尾加 `-- --filter <组名>` 单独运行一组。`read_file`、`bash` 和 `apply_patch` 使用独立 SDK 客户端通过真实 HTTP 调用，协议版本为 `2026-07-28`。`configuration` 验证配置保存与冲突，`patch_faults` 验证备份、安装、回滚及最终记录写入失败后的磁盘状态。Bash 集成检查需要 Git，以及 Bash 的 `PATH` 中可用的 rg 或 grep。
 
 日常构建使用 SDK 默认的分析规则。阶段验收时可以用 SDK 的 `Recommended` 风格规则组做一次额外扫描，检查包括 `System.Threading.Lock` 在内的现代 C# 用法。
 
@@ -62,7 +62,24 @@ Windows 使用 Git for Windows，Linux 需要 Bash 和 util-linux 的 `/usr/bin/
 
 启动后在同机客户端连接 `http://127.0.0.1:8000/mcp`，每次请求携带 `Authorization: Bearer <令牌>`，令牌使用 `local-mcp-token` 中的 64 个字符。`/healthz` 在同一端口提供基本存活检查。按 Ctrl+C 停止，Linux 上也可用 SIGTERM。Cloudflare Access 和受管隧道安排在后续阶段。
 
-工作区路径检查、行范围契约和 HTTP 验收场景迁自 `winui-final`，沿用 MIT 授权。
+## 补丁与恢复
+
+`apply_patch` 接受 `patch` 字符串，以及可选的 `dry_run`（默认 `false`）。例如，临时项目的 `notes.txt` 有一行 `draft`，可提交下面的补丁。
+
+```text
+*** Begin Patch
+*** Update File: notes.txt
+@@
+-draft
++reviewed
+*** End Patch
+```
+
+同一批可以增加、更新、移动和删除文件。路径相对项目根目录，更新块按原文精确匹配。传 `dry_run=true` 可查看完整 diff、逐文件变化和统计。超过显示或计算上限时，客户端会收到拆分补丁的提示。实际调用会按当时的文件重新预检，写入前保存并校验备份，成功后返回 `commit.changeId` 和 `commit.runId`。
+
+管理宿主可以通过 `McpRuntime.Recovery` 读取记录，停服维护时可以用 `LocalRecoverySession.Open(configuration)`。先用 `PrepareAsync(changeId)` 取得完整反向 diff，所有者确认后再把同一份预览交给 `RestoreAsync`。确认时会复核项目文件和原记录，成功恢复会生成新的变更记录。遇到最终记录写入错误时，按错误中的记录 ID 核对文件与清单，再决定如何处理。网页上的修改记录和确认界面安排在第七步。
+
+补丁语法、diff 和恢复清单沿用 `winui-final` 的实现与 MIT 授权。恢复清单有自己的版本号，运行配置继续使用 v2。
 
 ## 浏览器管理
 

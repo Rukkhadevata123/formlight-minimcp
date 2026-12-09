@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MiniMcp.Configuration;
+using MiniMcp.Recovery;
+using MiniMcp.Services.Patching;
 using MiniMcp.Services.Processes;
 using MiniMcp.Services.Workspace;
 using MiniMcp.Tools;
@@ -18,12 +20,18 @@ namespace MiniMcp;
 public sealed class McpRuntime : IAsyncDisposable
 {
     private readonly WebApplication _application;
+    private readonly ProjectWorkspace _workspace;
 
-    private McpRuntime(WebApplication application, Uri address)
+    private McpRuntime(WebApplication application, Uri address, ProjectWorkspace workspace)
     {
         _application = application;
         Address = address;
+        _workspace = workspace;
+        Recovery = application.Services.GetRequiredService<LocalRecoverySession>();
     }
+
+    /// <summary>Local history access sharing the workspace and mutation lock with the running tools.</summary>
+    public LocalRecoverySession Recovery { get; }
 
     /// <summary>The base address of the running loopback listener.</summary>
     public Uri Address { get; }
@@ -31,14 +39,16 @@ public sealed class McpRuntime : IAsyncDisposable
     /// <summary>Starts a loopback listener at the configured port.</summary>
     /// <param name="configuration">The validated project and listener settings.</param>
     /// <param name="cancellationToken">Cancels startup.</param>
+    /// <param name="runId">The run identifier supplied by the management host, or null to create one.</param>
     /// <returns>The running listener, which the caller owns and must dispose.</returns>
-    public static Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, CancellationToken cancellationToken = default)
+    public static Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, CancellationToken cancellationToken = default,
+        Guid? runId = null)
     {
-        return StartAsync(configuration, configuration.Port, cancellationToken);
+        return StartAsync(configuration, configuration.Port, cancellationToken, runId);
     }
 
     internal static async Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, int port,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Guid? runId = null)
     {
         var workspace = new ProjectWorkspace(ProjectWorkspace.ValidateRoot(configuration.ProjectRoot),
             configuration.SettingsFile);
@@ -59,6 +69,11 @@ public sealed class McpRuntime : IAsyncDisposable
         builder.Services.AddSingleton<IHostLifetime>(new CallerControlledLifetime());
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(5));
         builder.Services.AddSingleton(workspace);
+        var store = new RecoveryStore(runId ?? Guid.CreateVersion7(), configuration);
+        builder.Services.AddSingleton(services => new PatchService(workspace, store,
+            services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
+        builder.Services.AddSingleton(services => new LocalRecoverySession(workspace, services.GetRequiredService<PatchService>(),
+            store, services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         builder.Services.AddSingleton(services => new BashRunner(workspace, configuration.BashPath,
             services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         builder.Services.AddHostFiltering(options =>
@@ -107,7 +122,7 @@ public sealed class McpRuntime : IAsyncDisposable
             application.MapMcp("/mcp");
 
             await application.StartAsync(cancellationToken);
-            return new McpRuntime(application, new Uri(application.Urls.Single()));
+            return new McpRuntime(application, new Uri(application.Urls.Single()), workspace);
         }
         catch (Exception startupError)
         {
@@ -132,6 +147,8 @@ public sealed class McpRuntime : IAsyncDisposable
         }
         finally
         {
+            // An installation already underway must finish its rollback or record finalization before restart.
+            using var lease = await _workspace.Mutations.EnterAsync();
             await _application.DisposeAsync();
         }
     }
