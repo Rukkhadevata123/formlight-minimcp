@@ -59,6 +59,13 @@ var app = builder.Build();
 app.UseHostFiltering();
 app.Use(async (context, next) =>
 {
+    // Even an edge route that rewrites Host to loopback must not serve the management UI.
+    if (context.Request.Headers.ContainsKey("CF-Ray") || context.Request.Headers.ContainsKey("CF-Connecting-IP")
+        || context.Request.Headers.ContainsKey("Cf-Access-Jwt-Assertion"))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
     if (context.Request.Headers.TryGetValue("Origin", out var values)
         && (values.Count != 1 || !string.Equals(values[0], origin, StringComparison.OrdinalIgnoreCase)))
     {

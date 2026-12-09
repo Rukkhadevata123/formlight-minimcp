@@ -6,8 +6,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.Protocols;
 using MiniMcp.Configuration;
 using MiniMcp.Recovery;
+using MiniMcp.Security;
 using MiniMcp.Services.Patching;
 using MiniMcp.Services.Processes;
 using MiniMcp.Services.Workspace;
@@ -21,12 +23,15 @@ public sealed class McpRuntime : IAsyncDisposable
 {
     private readonly WebApplication _application;
     private readonly ProjectWorkspace _workspace;
+    private readonly SemaphoreSlim _shutdown = new(1, 1);
+    private bool _hostDisposed;
 
-    private McpRuntime(WebApplication application, Uri address, ProjectWorkspace workspace)
+    private McpRuntime(WebApplication application, Uri address, ProjectWorkspace workspace, ManagedTunnel? tunnel)
     {
         _application = application;
         Address = address;
         _workspace = workspace;
+        Tunnel = tunnel;
         Recovery = application.Services.GetRequiredService<LocalRecoverySession>();
     }
 
@@ -35,6 +40,9 @@ public sealed class McpRuntime : IAsyncDisposable
 
     /// <summary>The base address of the running loopback listener.</summary>
     public Uri Address { get; }
+
+    /// <summary>The optional managed connector bound to this run.</summary>
+    public ManagedTunnel? Tunnel { get; }
 
     /// <summary>Starts a loopback listener at the configured port.</summary>
     /// <param name="configuration">The validated project and listener settings.</param>
@@ -48,7 +56,7 @@ public sealed class McpRuntime : IAsyncDisposable
     }
 
     internal static async Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, int port,
-        CancellationToken cancellationToken, Guid? runId = null)
+        CancellationToken cancellationToken, Guid? runId = null, IDocumentRetriever? signingKeys = null)
     {
         var workspace = new ProjectWorkspace(ProjectWorkspace.ValidateRoot(configuration.ProjectRoot),
             configuration.SettingsFile);
@@ -76,9 +84,14 @@ public sealed class McpRuntime : IAsyncDisposable
             store, services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         builder.Services.AddSingleton(services => new BashRunner(workspace, configuration.BashPath,
             services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
+        var access = configuration.Access;
+        if (access is not null)
+            CloudflareAccess.Register(builder.Services, access, signingKeys);
         builder.Services.AddHostFiltering(options =>
         {
             options.AllowedHosts = ["localhost", "127.0.0.1"];
+            if (access is not null)
+                options.AllowedHosts.Add(HostString.FromUriComponent(access.Origin).Host);
             options.AllowEmptyHosts = false;
             options.IncludeFailureMessage = false;
         });
@@ -87,6 +100,7 @@ public sealed class McpRuntime : IAsyncDisposable
             .WithTools<WorkspaceTools>();
 
         var application = builder.Build();
+        var tunnel = configuration.Tunnel is { } settings ? new ManagedTunnel(settings, configuration.BashPath) : null;
         try
         {
             application.UseHostFiltering();
@@ -99,36 +113,54 @@ public sealed class McpRuntime : IAsyncDisposable
                 }
 
                 if (context.Request.Headers.TryGetValue("Origin", out var origin)
-                    && (origin.Count != 1 || !string.Equals(origin[0],
-                        $"{context.Request.Scheme}://{context.Request.Host.ToUriComponent()}", StringComparison.OrdinalIgnoreCase)))
+                    && (origin.Count != 1 || !IsAllowedOrigin(origin[0], context.Request, access)))
                 {
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
                     return;
                 }
 
-                var authorization = context.Request.Headers.Authorization;
-                if (authorization.Count != 1 || !AuthenticationHeaderValue.TryParse(authorization[0], out var header)
-                    || !header.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase)
-                    || !configuration.Credential.Matches(header.Parameter))
+                if (access is null)
                 {
-                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                    context.Response.Headers.WWWAuthenticate = "Bearer";
-                    return;
+                    var authorization = context.Request.Headers.Authorization;
+                    if (authorization.Count != 1 || !AuthenticationHeaderValue.TryParse(authorization[0], out var header)
+                        || !header.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase)
+                        || configuration.Credential?.Matches(header.Parameter) != true)
+                    {
+                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                        context.Response.Headers.WWWAuthenticate = "Bearer";
+                        return;
+                    }
                 }
 
                 await next(context);
             });
             application.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
-            application.MapMcp("/mcp");
+            var mcp = application.MapMcp("/mcp");
+            if (access is not null)
+            {
+                application.UseAuthentication();
+                application.UseAuthorization();
+                mcp.RequireAuthorization();
+            }
 
             await application.StartAsync(cancellationToken);
-            return new McpRuntime(application, new Uri(application.Urls.Single()), workspace);
+            if (tunnel is not null)
+                await tunnel.StartAsync(cancellationToken);
+            return new McpRuntime(application, new Uri(application.Urls.Single()), workspace, tunnel);
         }
         catch (Exception startupError)
         {
             try
             {
-                await application.DisposeAsync();
+                try
+                {
+                    if (tunnel is not null)
+                        await tunnel.CloseAsync();
+                }
+                finally
+                {
+                    await application.DisposeAsync();
+                }
             }
             catch (Exception disposalError)
             {
@@ -138,18 +170,40 @@ public sealed class McpRuntime : IAsyncDisposable
         }
     }
 
+    private static bool IsAllowedOrigin(string? origin, HttpRequest request, AccessApplication? access)
+    {
+        if (access is not null && string.Equals(origin, access.Origin.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
+            return true;
+        var host = request.Host.Host;
+        return (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host == "127.0.0.1")
+            && string.Equals(origin, $"{request.Scheme}://{request.Host.ToUriComponent()}", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Stops the listener and releases the resources owned by its host.</summary>
     public async ValueTask DisposeAsync()
     {
+        using var shutdown = await _shutdown.EnterAsync();
         try
         {
-            await _application.StopAsync();
+            if (Tunnel is not null)
+                await Tunnel.CloseAsync();
         }
         finally
         {
-            // An installation already underway must finish its rollback or record finalization before restart.
-            using var lease = await _workspace.Mutations.EnterAsync();
-            await _application.DisposeAsync();
+            if (!_hostDisposed)
+            {
+                try
+                {
+                    await _application.StopAsync();
+                }
+                finally
+                {
+                    // Finish any active installation and close the listener even if tunnel cleanup needs a retry.
+                    using var lease = await _workspace.Mutations.EnterAsync();
+                    await _application.DisposeAsync();
+                    _hostDisposed = true;
+                }
+            }
         }
     }
 

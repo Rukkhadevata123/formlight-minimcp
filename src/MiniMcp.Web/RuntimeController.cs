@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using MiniMcp.Configuration;
+using MiniMcp.Services.Processes;
 
 namespace MiniMcp.Web;
 
@@ -18,7 +19,8 @@ internal enum RuntimeStatus
 internal sealed record RuntimeLogEntry(long Sequence, Guid RunId, DateTimeOffset At, string Message);
 
 internal sealed record RuntimeSnapshot(
-    RuntimeStatus Status, Guid? RunId, Uri? Address, string? ProjectRoot, ImmutableArray<RuntimeLogEntry> Logs)
+    RuntimeStatus Status, Guid? RunId, Uri? Address, string? ProjectRoot, ImmutableArray<RuntimeLogEntry> Logs,
+    string? AuthenticationMode = null, Uri? PublicEndpoint = null, TunnelSnapshot? Tunnel = null)
 {
     internal bool CanStart => Status is RuntimeStatus.Stopped or RuntimeStatus.StartFailed;
     internal bool CanStop => Status is RuntimeStatus.Running or RuntimeStatus.StopFailed;
@@ -56,14 +58,40 @@ internal sealed class RuntimeController(
                 Publish(RuntimeStatus.Starting, runId, null, configuration.ProjectRoot,
                     $"正在绑定 127.0.0.1:{configuration.Port}。");
                 _runtime = await McpRuntime.StartAsync(configuration, cancellationToken, runId);
+                if (_runtime.Tunnel is { } tunnel)
+                    tunnel.Changed += state => PublishTunnel(runId, state);
                 var address = new Uri(_runtime.Address, "/mcp");
-                Publish(RuntimeStatus.Running, runId, address, configuration.ProjectRoot, $"MCP 已启动，正在监听 {address}。");
+                Publish(RuntimeStatus.Running, runId, address, configuration.ProjectRoot, $"MCP 已启动，正在监听 {address}。", configuration);
             }
             catch (Exception error)
             {
                 Publish(RuntimeStatus.StartFailed, runId, null, _snapshot.ProjectRoot, $"MCP 启动失败。{error.Message}");
             }
         }
+        finally
+        {
+            _commands.Release();
+        }
+    }
+
+    internal async Task SetTunnelRunningAsync(Guid? runId, bool running)
+    {
+        if (lifetime.ApplicationStopping.IsCancellationRequested || !await _commands.WaitAsync(0))
+            return;
+        try
+        {
+            if (_snapshot.Status != RuntimeStatus.Running || _snapshot.RunId != runId || _runtime?.Tunnel is not { } tunnel)
+                return;
+            if (running)
+                await tunnel.StartAsync(lifetime.ApplicationStopping);
+            else
+                await tunnel.StopAsync(lifetime.ApplicationStopping);
+        }
+        catch (IOException) when (_runtime?.Tunnel?.Snapshot.State == TunnelState.Faulted)
+        {
+            // The snapshot already contains the process cleanup error and allows a retry.
+        }
+        catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested) { }
         finally
         {
             _commands.Release();
@@ -145,18 +173,36 @@ internal sealed class RuntimeController(
         }
     }
 
-    private void Publish(RuntimeStatus status, Guid runId, Uri? address, string? root, string message)
+    private void Publish(RuntimeStatus status, Guid runId, Uri? address, string? root, string message,
+        RuntimeConfiguration? configuration = null)
     {
         lock (_subscriptions)
         {
-            var logs = _snapshot.Logs;
-            if (logs.Length == LogCapacity)
-                logs = logs.RemoveAt(0);
-
-            var entry = new RuntimeLogEntry(++_sequence, runId, DateTimeOffset.Now, message);
-            _snapshot = new RuntimeSnapshot(status, runId, address, root, logs.Add(entry));
-            foreach (var subscriber in _subscribers)
-                subscriber.TryWrite(_snapshot);
+            var next = new RuntimeSnapshot(status, runId, address, root, _snapshot.Logs, configuration?.AuthenticationMode,
+                configuration?.PublicEndpoint, _runtime?.Tunnel?.Snapshot);
+            PublishUnderLock(next, runId, message);
         }
+    }
+
+    private void PublishTunnel(Guid runId, TunnelSnapshot tunnel)
+    {
+        lock (_subscriptions)
+        {
+            if (_snapshot.RunId != runId || _snapshot.Status != RuntimeStatus.Running)
+                return;
+            var message = tunnel.Error ?? (tunnel.State == TunnelState.Running ? "隧道进程已启动。" : "隧道进程已停止。");
+            PublishUnderLock(_snapshot with { Tunnel = tunnel }, runId, message);
+        }
+    }
+
+    private void PublishUnderLock(RuntimeSnapshot next, Guid runId, string message)
+    {
+        var logs = next.Logs;
+        if (logs.Length == LogCapacity)
+            logs = logs.RemoveAt(0);
+        var entry = new RuntimeLogEntry(++_sequence, runId, DateTimeOffset.Now, message);
+        _snapshot = next with { Logs = logs.Add(entry) };
+        foreach (var subscriber in _subscribers)
+            subscriber.TryWrite(_snapshot);
     }
 }

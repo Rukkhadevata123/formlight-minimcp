@@ -25,6 +25,13 @@ internal static partial class BashExecutable
 
     private static bool IsExecutable(string path)
     {
+        return CanExecute(path) && (!OperatingSystem.IsWindows()
+            || Path.GetFileName(path).Equals("bash.exe", StringComparison.OrdinalIgnoreCase)
+                && File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "msys-2.0.dll")));
+    }
+
+    internal static bool CanExecute(string path)
+    {
         if (!File.Exists(path))
             return false;
         if (OperatingSystem.IsLinux())
@@ -32,8 +39,7 @@ internal static partial class BashExecutable
             const int execute = 1; // X_OK checks the caller's permissions, including ACLs.
             return Access(path, execute) == 0;
         }
-        return Path.GetFileName(path).Equals("bash.exe", StringComparison.OrdinalIgnoreCase)
-            && File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "msys-2.0.dll"));
+        return path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
     }
 
     [LibraryImport("libc", EntryPoint = "access", StringMarshalling = StringMarshalling.Utf8)]

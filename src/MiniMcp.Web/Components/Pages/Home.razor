@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject RuntimeController Controller
+@using MiniMcp.Services.Processes
 @implements IAsyncDisposable
 
 <h1>MCP 服务</h1>
@@ -18,7 +19,7 @@
                         @onclick="() => Controller.StopRunAsync(runId)">停止服务</button>
             </div>
         </div>
-        <p class="muted">本机客户端通过 Bearer 令牌认证后可调用 read_file、bash 和 apply_patch。补丁写入会保存恢复记录。
+        <p class="muted">已认证客户端可调用 read_file、bash 和 apply_patch。补丁写入会保存恢复记录。
             Bash 使用系统账号 <code>@Environment.UserName</code>，可访问该账号可用的文件、程序和网络。命令造成的修改由调用方自行恢复。</p>
         @if (snapshot.CanStop)
         {
@@ -39,10 +40,35 @@
                     <dt>项目目录</dt>
                     <dd><code>@snapshot.ProjectRoot</code></dd>
                 }
+                @if (snapshot.AuthenticationMode is not null)
+                {
+                    <dt>认证方式</dt>
+                    <dd>@snapshot.AuthenticationMode</dd>
+                }
+                @if (snapshot.PublicEndpoint is not null)
+                {
+                    <dt>公网 MCP 地址（待客户端验证）</dt>
+                    <dd><code>@snapshot.PublicEndpoint</code></dd>
+                }
             </dl>
         }
     </section>
 
+    @if (snapshot.Status == RuntimeStatus.Running && snapshot.Tunnel is { } tunnel)
+    {
+        <section class="panel" aria-labelledby="tunnel-heading">
+            <h2 id="tunnel-heading">Cloudflare 隧道</h2>
+            <p role="status">@(tunnel.Error ?? (tunnel.State == TunnelState.Running ? "进程运行中" : "已停止"))</p>
+            @if (tunnel.State == TunnelState.Running)
+            {
+                <button type="button" class="secondary" @onclick="() => Controller.SetTunnelRunningAsync(runId, false)">停止隧道</button>
+            }
+            else
+            {
+                <button type="button" @onclick="() => Controller.SetTunnelRunningAsync(runId, true)">@(tunnel.State == TunnelState.Faulted ? "重试隧道" : "启动隧道")</button>
+            }
+        </section>
+    }
     <section class="panel" aria-labelledby="log-heading">
         <h2 id="log-heading">运行日志</h2>
         @if (snapshot.Logs.IsEmpty)

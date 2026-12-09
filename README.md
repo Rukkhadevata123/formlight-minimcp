@@ -1,6 +1,6 @@
 # formlight-minimcp
 
-MiniMcp 提供 CLI 和 Blazor 本机管理页。通过本机 Bearer 认证的 MCP 客户端可以用 `read_file` 分行读取项目文件，用 `bash` 搜索、查询 Git 或运行构建，用 `apply_patch` 预览并应用带恢复记录的文本修改。Bash 使用启动 MiniMcp 的系统账号，拥有该账号的文件、程序和网络访问权限。
+MiniMcp 提供 CLI 和 Blazor 本机管理页。MCP 客户端通过本机 Bearer 或 Cloudflare Access 认证后，可以用 `read_file` 分行读取项目文件，用 `bash` 搜索、查询 Git 或运行构建，用 `apply_patch` 预览并应用带恢复记录的文本修改。Bash 使用启动 MiniMcp 的系统账号，拥有该账号的文件、程序和网络访问权限。
 
 ## 构建与验收
 
@@ -60,7 +60,9 @@ Windows 使用 Git for Windows，Linux 需要 Bash 和 util-linux 的 `/usr/bin/
 
 每次 `bash` 调用都启动新的非交互 shell，默认在项目根目录执行。可传项目内的相对目录 `workdir` 和 `timeout_seconds`（默认 30 秒，范围 1–600，从开始执行计时）。同一次服务运行中的 Bash 调用排队执行。结果分别返回 `stdout`、`stderr`、`exitCode`、`timedOut` 和 `outputTruncated`。每路最多保留 16,000 个 UTF-16 代码单元；超时返回已捕获的输出和空退出码。命令结束、超时、取消或正常停服时清理同组的子进程。通过 Bash 或 Git 修改文件的恢复由调用方负责。
 
-启动后在同机客户端连接 `http://127.0.0.1:8000/mcp`，每次请求携带 `Authorization: Bearer <令牌>`，令牌使用 `local-mcp-token` 中的 64 个字符。`/healthz` 在同一端口提供基本存活检查。按 Ctrl+C 停止，Linux 上也可用 SIGTERM。Cloudflare Access 和受管隧道安排在后续阶段。
+上面的 `Local` 配置监听 `http://127.0.0.1:8000/mcp`，每次请求携带 `Authorization: Bearer <令牌>`。两种认证方式都在同一 MCP 端口提供 `/healthz`。按 Ctrl+C 停止，Linux 上也可用 SIGTERM。
+
+选择 `authentication.mode = "CloudflareAccess"` 时，填写 HTTPS 根地址 `publicOrigin`、团队名 `team` 和应用的 AUD 标签 `audience`。源站校验 `Cf-Access-Jwt-Assertion` 的签名、签发者、受众及有效期。受管连接使用 `tunnel.enabled`、可选的 `executablePath` 和项目外的 `tokenFilePath`。公网路由的源站填 `http://127.0.0.1:<MCP 端口>`。本机管理页可单独启停或重试连接，页面显示的是本机进程状态。用 `--filter access` 和 `--filter tunnel` 可在本机通过临时签名密钥和替身进程复验。
 
 ## 补丁与恢复
 

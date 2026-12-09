@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.Win32.SafeHandles;
-using MiniMcp.Configuration;
 using MiniMcp.Services.Workspace;
 
 namespace MiniMcp.Services.Processes;
@@ -14,13 +13,6 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ca
 {
     private const int OutputLimit = 16_000;
     private static readonly UTF8Encoding Utf8 = new(false);
-    private static readonly HashSet<string> ShellEnvironment =
-    [
-        with(StringComparer.OrdinalIgnoreCase),
-        "PATH", "LANG", "HOME", "USER", "LOGNAME", "TMP", "TEMP", "TMPDIR", "SystemRoot", "WINDIR",
-        "USERPROFILE", "APPDATA", "LOCALAPPDATA", "COMSPEC", "PATHEXT", "HOMEDRIVE", "HOMEPATH",
-        "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"
-    ];
 
     internal async Task<BashResult> RunAsync(string command, string workdir, int timeoutSeconds,
         CancellationToken cancellationToken)
@@ -34,7 +26,8 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ca
         await workspace.Mutations.WaitAsync(call.Token);
         try
         {
-            var start = CreateStartInfo(workspace.ResolveDirectory(workdir));
+            var start = ProcessGroup.CreateShell(bashPath, workspace.ResolveDirectory(workdir),
+                """IFS= read -r -d '' script || exit 125; exec "$BASH" --noprofile --norc -c "$script" </dev/null""");
             return await ExecuteAsync(start, command, timeoutSeconds, call.Token);
         }
         finally
@@ -88,48 +81,6 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ca
         var (output, outputTruncated) = await stdout;
         var (error, errorTruncated) = await stderr;
         return new BashResult(exitCode, output, error, exitCode is null, outputTruncated || errorTruncated);
-    }
-
-    private ProcessStartInfo CreateStartInfo(string directory)
-    {
-        var start = new ProcessStartInfo
-        {
-            FileName = OperatingSystem.IsWindows() ? bashPath : BashExecutable.Setsid,
-            WorkingDirectory = directory,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardInputEncoding = Utf8,
-            StandardOutputEncoding = Utf8,
-            StandardErrorEncoding = Utf8
-        };
-        if (OperatingSystem.IsLinux())
-        {
-            start.ArgumentList.Add("--");
-            start.ArgumentList.Add(bashPath);
-        }
-        start.ArgumentList.Add("--noprofile");
-        start.ArgumentList.Add("--norc");
-        start.ArgumentList.Add("-c");
-        start.ArgumentList.Add("""IFS= read -r -d '' script || exit 125; exec "$BASH" --noprofile --norc -c "$script" </dev/null""");
-
-        foreach (var key in start.Environment.Keys.ToArray())
-        {
-            if (!ShellEnvironment.Contains(key) && !key.StartsWith("LC_", StringComparison.OrdinalIgnoreCase))
-                start.Environment.Remove(key);
-        }
-        if (OperatingSystem.IsWindows())
-        {
-            // Starting the real MSYS Bash keeps it in our job. Supply the PATH normally set by Git's launcher.
-            var bin = new FileInfo(bashPath).Directory!;
-            start.Environment.TryGetValue("PATH", out var path);
-            if (bin.Parent?.Name.Equals("usr", StringComparison.OrdinalIgnoreCase) == true && bin.Parent.Parent is { } root)
-                path = Path.Combine(root.FullName, "cmd") + Path.PathSeparator + path;
-            start.Environment["PATH"] = bin.FullName + Path.PathSeparator + path;
-        }
-        return start;
     }
 
     private static async Task<(string Text, bool Truncated)> CaptureAsync(StreamReader reader, CancellationToken token)

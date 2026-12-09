@@ -1,4 +1,5 @@
 using MiniMcp.Configuration;
+using MiniMcp.Services.Processes;
 
 namespace MiniMcp.Cli;
 
@@ -56,7 +57,10 @@ internal static class CliApplication
         if (args[0] == "check")
         {
             Console.WriteLine($"Configuration OK ({configuration.SettingsFile})");
-            Console.WriteLine($"Local credential ready | {configuration.ProjectRoot} | 127.0.0.1:{configuration.Port}");
+            var authentication = configuration.PublicEndpoint is null ? "Local credential ready" : configuration.AuthenticationMode;
+            Console.WriteLine($"{authentication} | {configuration.ProjectRoot} | 127.0.0.1:{configuration.Port}");
+            if (configuration.PublicEndpoint is { } endpoint)
+                Console.WriteLine($"Configured public endpoint {endpoint}");
             Console.WriteLine($"Recovery directory {configuration.RecoveryDirectory}");
             Console.WriteLine($"Bash {configuration.BashPath} | service account {Environment.UserName}");
             return 0;
@@ -67,7 +71,12 @@ internal static class CliApplication
         {
             await using var runtime = await McpRuntime.StartAsync(configuration, cancellationToken);
             started = true;
-            Console.WriteLine($"MCP {new Uri(runtime.Address, "/mcp")} | Local | {configuration.ProjectRoot}");
+            Console.WriteLine($"MCP {new Uri(runtime.Address, "/mcp")} | {configuration.AuthenticationMode} | {configuration.ProjectRoot}");
+            if (runtime.Tunnel is { } tunnel)
+            {
+                tunnel.Changed += ReportTunnel;
+                ReportTunnel(tunnel.Snapshot);
+            }
             await WaitForStopAsync(cancellationToken);
             return 0;
         }
@@ -79,6 +88,11 @@ internal static class CliApplication
         {
             return Report(Failure, error.Message);
         }
+    }
+
+    private static void ReportTunnel(TunnelSnapshot snapshot)
+    {
+        Console.WriteLine($"Tunnel {snapshot.State} {snapshot.Error}".TrimEnd());
     }
 
     private static async Task WaitForStopAsync(CancellationToken cancellationToken)

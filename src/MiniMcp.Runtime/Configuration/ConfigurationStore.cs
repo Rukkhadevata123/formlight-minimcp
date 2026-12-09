@@ -15,7 +15,7 @@ public class ConfigurationException(string message, Exception? innerException = 
 public sealed class RuntimeConfiguration
 {
     internal RuntimeConfiguration(string settingsFile, string projectRoot, int port, string recoveryDirectory,
-        string bashPath, LocalCredential credential)
+        string bashPath, LocalCredential? credential, AccessApplication? access, ManagedTunnelSettings? tunnel)
     {
         SettingsFile = settingsFile;
         ProjectRoot = projectRoot;
@@ -23,6 +23,8 @@ public sealed class RuntimeConfiguration
         RecoveryDirectory = recoveryDirectory;
         BashPath = bashPath;
         Credential = credential;
+        Access = access;
+        Tunnel = tunnel;
     }
 
     /// <summary>The absolute path of the settings file used to load this configuration.</summary>
@@ -40,7 +42,15 @@ public sealed class RuntimeConfiguration
     /// <summary>The resolved executable used for each Bash call.</summary>
     public string BashPath { get; }
 
-    internal LocalCredential Credential { get; }
+    /// <summary>The authentication mode used for this run.</summary>
+    public string AuthenticationMode => Access is null ? "Local" : "CloudflareAccess";
+
+    /// <summary>The configured public MCP endpoint.</summary>
+    public Uri? PublicEndpoint => Access is null ? null : new Uri(Access.Origin, "/mcp");
+
+    internal LocalCredential? Credential { get; }
+    internal AccessApplication? Access { get; }
+    internal ManagedTunnelSettings? Tunnel { get; }
 }
 
 /// <summary>Loads and validates v2 settings and the local client credential.</summary>
@@ -75,13 +85,14 @@ public sealed partial class ConfigurationStore
         var document = await ReadSettingsAsync(path, workingDirectory, cancellationToken);
         var settingsFile = document.FilePath;
         var settings = document.Settings;
-        var (root, recovery, bash) = ResolveSettings(settings, settingsFile);
+        var (root, recovery, bash, access, tunnel) = ResolveSettings(settings, settingsFile);
         var credentialFile = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
-        var credential = await LocalCredential.LoadAsync(credentialFile, cancellationToken);
-        return new RuntimeConfiguration(settingsFile, root, settings.Port, recovery, bash, credential);
+        var credential = access is null ? await LocalCredential.LoadAsync(credentialFile, cancellationToken) : null;
+        return new RuntimeConfiguration(settingsFile, root, settings.Port, recovery, bash, credential, access, tunnel);
     }
 
-    private (string Root, string Recovery, string Bash) ResolveSettings(McpSettings settings, string settingsFile)
+    private (string Root, string Recovery, string Bash, AccessApplication? Access, ManagedTunnelSettings? Tunnel)
+        ResolveSettings(McpSettings settings, string settingsFile)
     {
         ValidateSettings(settings);
         var projectPath = ResolveRelativeTo(settings.ProjectRoot, settingsFile, "projectRoot");
@@ -119,7 +130,9 @@ public sealed partial class ConfigurationStore
 
         var configuredBash = string.IsNullOrEmpty(settings.BashPath) ? null
             : ResolveRelativeTo(settings.BashPath, settingsFile, "bashPath");
-        return (root, recovery, BashExecutable.Find(configuredBash));
+        var access = AccessApplication.From(settings.Authentication);
+        var tunnel = ResolveTunnel(settings.Tunnel, access, settingsFile, root, recovery);
+        return (root, recovery, BashExecutable.Find(configuredBash), access, tunnel);
     }
 
     /// <summary>Reads editable settings and the revision required to save them.</summary>
@@ -150,12 +163,6 @@ public sealed partial class ConfigurationStore
             throw new ConfigurationException("settings.json requires an explicit schemaVersion of 2.");
         if (settings.Port is < 1 or > 65535)
             throw new ConfigurationException("port must be between 1 and 65535.");
-        if (settings.Authentication?.Mode == "CloudflareAccess")
-            throw new ConfigurationException("Cloudflare Access is not supported by this build.");
-        if (settings.Authentication?.Mode != "Local")
-            throw new ConfigurationException("Set authentication.mode to Local.");
-        if (settings.Tunnel.Enabled)
-            throw new ConfigurationException("The tunnel is not supported by this build. Set tunnel.enabled to false.");
     }
 
     private static string ResolveRelativeTo(string? path, string configFile, string field)
