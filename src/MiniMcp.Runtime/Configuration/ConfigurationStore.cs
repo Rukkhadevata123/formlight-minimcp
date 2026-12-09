@@ -48,6 +48,9 @@ public sealed class RuntimeConfiguration
     /// <summary>The configured public MCP endpoint.</summary>
     public Uri? PublicEndpoint => Access is null ? null : new Uri(Access.Origin, "/mcp");
 
+    /// <summary>Whether this configuration starts a managed connector.</summary>
+    public bool ManagedTunnelEnabled => Tunnel is not null;
+
     internal LocalCredential? Credential { get; }
     internal AccessApplication? Access { get; }
     internal ManagedTunnelSettings? Tunnel { get; }

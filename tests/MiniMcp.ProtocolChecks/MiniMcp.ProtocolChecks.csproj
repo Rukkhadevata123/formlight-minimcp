@@ -5,5 +5,6 @@
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" />
     <ProjectReference Include="../../src/MiniMcp.Runtime/MiniMcp.Runtime.csproj" />
+    <ProjectReference Include="../../src/MiniMcp.Web/MiniMcp.Web.csproj" />
   </ItemGroup>
 </Project>

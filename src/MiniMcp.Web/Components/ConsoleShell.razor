@@ -1,0 +1,21 @@
+<div class="console">
+    <aside class="rail">
+        <div class="brand">MiniMcp</div>
+        <div class="status rail-status" data-state="@State">MCP · @StatusText</div>
+        <nav aria-label="管理导航">
+            <NavLink href="/" Match="NavLinkMatch.All">概览</NavLink>
+            <NavLink href="/logs">运行日志</NavLink>
+        </nav>
+        <p class="host-note">管理端在线<br />关闭标签页后，MCP 服务继续运行。</p>
+    </aside>
+    <main>@ChildContent</main>
+</div>
+
+@code {
+    /// <summary>Machine-readable lifecycle state for the service indicator.</summary>
+    [Parameter, EditorRequired] public string State { get; set; } = "";
+    /// <summary>Human-readable lifecycle state.</summary>
+    [Parameter, EditorRequired] public string StatusText { get; set; } = "";
+    /// <summary>The active management page.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

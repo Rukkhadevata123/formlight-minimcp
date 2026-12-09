@@ -24,6 +24,7 @@ public sealed class McpRuntime : IAsyncDisposable
     private readonly WebApplication _application;
     private readonly ProjectWorkspace _workspace;
     private readonly SemaphoreSlim _shutdown = new(1, 1);
+    private bool _listenerStarted;
     private bool _hostDisposed;
 
     private McpRuntime(WebApplication application, Uri address, ProjectWorkspace workspace, ManagedTunnel? tunnel)
@@ -32,14 +33,13 @@ public sealed class McpRuntime : IAsyncDisposable
         Address = address;
         _workspace = workspace;
         Tunnel = tunnel;
-        Recovery = application.Services.GetRequiredService<LocalRecoverySession>();
     }
 
     /// <summary>Local history access sharing the workspace and mutation lock with the running tools.</summary>
-    public LocalRecoverySession Recovery { get; }
+    public LocalRecoverySession Recovery => field ??= _application.Services.GetRequiredService<LocalRecoverySession>();
 
     /// <summary>The base address of the running loopback listener.</summary>
-    public Uri Address { get; }
+    public Uri Address { get; private set; }
 
     /// <summary>The optional managed connector bound to this run.</summary>
     public ManagedTunnel? Tunnel { get; }
@@ -101,8 +101,10 @@ public sealed class McpRuntime : IAsyncDisposable
 
         var application = builder.Build();
         var tunnel = configuration.Tunnel is { } settings ? new ManagedTunnel(settings, configuration.BashPath) : null;
+        var runtime = new McpRuntime(application, new Uri($"http://127.0.0.1:{port}"), workspace, tunnel);
         try
         {
+            _ = runtime.Recovery;
             application.UseHostFiltering();
             application.Use(async (context, next) =>
             {
@@ -144,29 +146,28 @@ public sealed class McpRuntime : IAsyncDisposable
             }
 
             await application.StartAsync(cancellationToken);
+            runtime._listenerStarted = true;
+            runtime.Address = new Uri(application.Urls.Single());
             if (tunnel is not null)
                 await tunnel.StartAsync(cancellationToken);
-            return new McpRuntime(application, new Uri(application.Urls.Single()), workspace, tunnel);
+            return runtime;
         }
         catch (Exception startupError)
         {
-            try
-            {
-                try
-                {
-                    if (tunnel is not null)
-                        await tunnel.CloseAsync();
-                }
-                finally
-                {
-                    await application.DisposeAsync();
-                }
-            }
-            catch (Exception disposalError)
-            {
-                throw new AggregateException("MCP startup and cleanup both failed.", startupError, disposalError);
-            }
+            await RollbackStartupAsync(runtime, startupError);
             throw;
+        }
+    }
+
+    internal static async Task RollbackStartupAsync(IAsyncDisposable resources, Exception startupError)
+    {
+        try
+        {
+            await resources.DisposeAsync();
+        }
+        catch (Exception disposalError)
+        {
+            throw new RuntimeCleanupException(resources, startupError, disposalError);
         }
     }
 
@@ -194,7 +195,8 @@ public sealed class McpRuntime : IAsyncDisposable
             {
                 try
                 {
-                    await _application.StopAsync();
+                    if (_listenerStarted)
+                        await _application.StopAsync();
                 }
                 finally
                 {

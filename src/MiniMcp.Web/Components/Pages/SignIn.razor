@@ -1,11 +1,12 @@
 @page "/sign-in"
 @attribute [AllowAnonymous]
 
-<section class="panel sign-in">
+<main class="panel sign-in">
     <h1>登录本机管理页</h1>
     <p>输入启动终端显示的管理访问码。</p>
     <form method="post" action="/sign-in">
         <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
         <label for="code">管理访问码</label>
         <input id="code" name="code" type="password" required autocomplete="off" />
         @if (Invalid)
@@ -14,10 +15,13 @@
         }
         <button type="submit">登录</button>
     </form>
-</section>
+</main>
 
 @code {
     /// <summary>Indicates that the submitted management code was invalid.</summary>
     [SupplyParameterFromQuery]
     public bool Invalid { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
 }

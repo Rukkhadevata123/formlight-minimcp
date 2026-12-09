@@ -1,0 +1,25 @@
+<ol class="logs" aria-label="日志条目">
+    @foreach (var log in Entries)
+    {
+        <li @key="log.Sequence" data-level="@log.Level">
+            @if (Toggle.HasDelegate)
+            {
+                <input type="checkbox" aria-label="@($"选择日志 {log.Sequence}")"
+                       checked="@(Selected?.Contains(log.Sequence) == true)" @onchange="() => Toggle.InvokeAsync(log.Sequence)" />
+            }
+            <time datetime="@log.At.ToString("O")" title="@log.At.ToString("g")">@log.At.ToString("HH:mm:ss")</time>
+            <strong>@(log.Level == LogLevel.Error ? "错误" : "信息")</strong>
+            <code title="@log.RunId">@log.RunId.ToString("N")[^8..]</code>
+            <span>@log.Message</span>
+        </li>
+    }
+</ol>
+
+@code {
+    /// <summary>Events in chronological order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<RuntimeLogEntry> Entries { get; set; } = [];
+    /// <summary>Selected event sequences for this page.</summary>
+    [Parameter] public IReadOnlySet<long>? Selected { get; set; }
+    /// <summary>Toggles one event in the current selection.</summary>
+    [Parameter] public EventCallback<long> Toggle { get; set; }
+}

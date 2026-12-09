@@ -1,136 +1,164 @@
 @page "/"
 @attribute [Authorize]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
-@inject RuntimeController Controller
+@inherits RuntimePage
 @using MiniMcp.Services.Processes
-@implements IAsyncDisposable
 
-<h1>MCP 服务</h1>
-@if (_snapshot is { } snapshot)
-{
+@{
+    var snapshot = Snapshot;
     var runId = snapshot.RunId;
+    var stopped = snapshot.Status == RuntimeStatus.Stopped;
+    var target = stopped ? _savedTarget : snapshot.Target;
+    var recent = snapshot.Logs.Where(log => log.RunId == runId).TakeLast(5).ToArray();
+}
 
+<ConsoleShell State="@snapshot.Status.ToString()" StatusText="@snapshot.StatusText">
+    <h1>概览</h1>
     <section class="panel" aria-label="服务状态">
         <div class="service-header">
-            <p id="runtime-status" class="status" data-state="@snapshot.Status" role="status">@StatusText(snapshot.Status)</p>
+            <h2 id="runtime-status" class="status" data-state="@snapshot.Status" role="status">@snapshot.StatusText</h2>
             <div class="actions">
-                <button type="button" disabled="@(!snapshot.CanStart)" @onclick="Controller.StartRunAsync">启动服务</button>
-                <button type="button" class="secondary" disabled="@(!snapshot.CanStop)"
-                        @onclick="() => Controller.StopRunAsync(runId)">停止服务</button>
+                @switch (snapshot.Status)
+                {
+                    case RuntimeStatus.Stopped:
+                    case RuntimeStatus.StartFailed:
+                        <button @onclick="() => Controller.StartRunAsync(runId)">@(stopped ? "启动服务" : "重试启动")</button>
+                        break;
+                    case RuntimeStatus.Starting:
+                        <button class="secondary" @onclick="() => Controller.CancelStartupAsync(runId)">取消启动</button>
+                        break;
+                    case RuntimeStatus.Running:
+                    case RuntimeStatus.CleanupRequired:
+                        <button @onclick="() => Controller.StopRunAsync(runId)">@(snapshot.Status == RuntimeStatus.Running ? "停止服务" : "停止并清理残留资源")</button>
+                        break;
+                }
             </div>
         </div>
-        <p class="muted">已认证客户端可调用 read_file、bash 和 apply_patch。补丁写入会保存恢复记录。
-            Bash 使用系统账号 <code>@Environment.UserName</code>，可访问该账号可用的文件、程序和网络。命令造成的修改由调用方自行恢复。</p>
-        @if (snapshot.CanStop)
+        @if (target is not null)
         {
-            <p class="muted">关闭标签页后，MCP 服务继续运行。</p>
+            <p class="field-label">@(stopped ? "待启动项目 · 已保存配置" : "本次项目")</p>
+            <div class="value-line"><code>@target.ProjectRoot</code><CopyButton Text="@target.ProjectRoot" Label="复制路径" /></div>
         }
-        @if (runId.HasValue)
+        @if (stopped && _previewError is not null)
         {
-            <dl>
-                <dt>RunId</dt>
-                <dd><code id="run-id">@runId</code></dd>
-                @if (snapshot.Address is not null)
-                {
-                    <dt>MCP 地址</dt>
-                    <dd><code>@snapshot.Address</code></dd>
-                }
-                @if (snapshot.ProjectRoot is not null)
-                {
-                    <dt>项目目录</dt>
-                    <dd><code>@snapshot.ProjectRoot</code></dd>
-                }
-                @if (snapshot.AuthenticationMode is not null)
-                {
-                    <dt>认证方式</dt>
-                    <dd>@snapshot.AuthenticationMode</dd>
-                }
-                @if (snapshot.PublicEndpoint is not null)
-                {
-                    <dt>公网 MCP 地址（待客户端验证）</dt>
-                    <dd><code>@snapshot.PublicEndpoint</code></dd>
-                }
-            </dl>
+            <p class="error" role="status">@_previewError</p>
         }
+        <p class="account">执行账号 <code>@Environment.UserName</code> · <code>read_file</code> · <code>bash</code> · <code>apply_patch</code></p>
+        <p class="muted">Bash 可访问此账号可用的文件、程序和网络。补丁恢复仅覆盖 apply_patch 写入的修改。</p>
     </section>
 
-    @if (snapshot.Status == RuntimeStatus.Running && snapshot.Tunnel is { } tunnel)
+    @if (snapshot.Error is not null)
     {
+        <section class="panel fault" aria-labelledby="fault-heading">
+            <h2 id="fault-heading">故障详情</h2>
+            <p role="alert">@snapshot.Error</p>
+            @if (recent.Length > 0)
+            {
+                <LogList Entries="recent" />
+            }
+            <a href="@($"/logs?runId={runId:D}")">在运行日志中查看详情 →</a>
+        </section>
+    }
+
+    <div class="connection-grid">
+        <section class="panel" aria-labelledby="connection-heading">
+            <h2 id="connection-heading">本机连接与会话</h2>
+            @if (target is not null)
+            {
+                <dl>
+                    <dt>@(snapshot.Status == RuntimeStatus.Running ? "MCP 地址" : "配置地址")</dt>
+                    <dd><code>@target.Endpoint</code></dd>
+                    <dt>认证方式</dt><dd>@target.AuthenticationMode</dd>
+                    @if (snapshot.Status == RuntimeStatus.Running)
+                    {
+                        <dt>健康检查</dt><dd><a href="@(new Uri(target.Endpoint, "/healthz"))" target="_blank" rel="noopener">/healthz ↗</a></dd>
+                        <dt>启动时间</dt><dd>@snapshot.StartedAt?.ToString("G")</dd>
+                    }
+                </dl>
+                <CopyButton Text="@target.Endpoint.AbsoluteUri" Label="复制 MCP 地址" />
+            }
+            @if (runId is not null)
+            {
+                <p class="field-label">@(stopped ? "上次运行 RunId" : "RunId")</p>
+                <a href="@($"/logs?runId={runId:D}")"><code id="run-id">@runId</code></a>
+            }
+        </section>
         <section class="panel" aria-labelledby="tunnel-heading">
             <h2 id="tunnel-heading">Cloudflare 隧道</h2>
-            <p role="status">@(tunnel.Error ?? (tunnel.State == TunnelState.Running ? "进程运行中" : "已停止"))</p>
-            @if (tunnel.State == TunnelState.Running)
+            @if (snapshot.Status == RuntimeStatus.Running && snapshot.Tunnel is { } tunnel)
             {
-                <button type="button" class="secondary" @onclick="() => Controller.SetTunnelRunningAsync(runId, false)">停止隧道</button>
+                <p role="status">@(tunnel.Error ?? (tunnel.State == TunnelState.Running ? "进程运行中" : "已停止"))</p>
+                @if (tunnel.State == TunnelState.Running)
+                {
+                    <button class="secondary" @onclick="() => Controller.SetTunnelRunningAsync(runId, false)">停止隧道</button>
+                }
+                else
+                {
+                    <button @onclick="() => Controller.SetTunnelRunningAsync(runId, true)">@(tunnel.State == TunnelState.Faulted ? "重试隧道" : "启动隧道")</button>
+                    @if (tunnel.State == TunnelState.Faulted)
+                    {
+                        <a href="@($"/logs?runId={runId:D}")">查看本次运行日志</a>
+                    }
+                }
             }
             else
             {
-                <button type="button" @onclick="() => Controller.SetTunnelRunningAsync(runId, true)">@(tunnel.State == TunnelState.Faulted ? "重试隧道" : "启动隧道")</button>
+                <p class="muted">@(target is null ? "未取得隧道配置" : target.ManagedTunnelEnabled ? "等待 MCP 服务就绪" : "受管隧道已禁用")</p>
+            }
+            @if (target?.PublicEndpoint is { } endpoint)
+            {
+                <p class="field-label">公网 MCP 地址（待客户端验证）</p>
+                <div class="value-line"><code>@endpoint</code><CopyButton Text="@endpoint.AbsoluteUri" Label="复制公网地址" /></div>
+            }
+        </section>
+    </div>
+    @if (target is not null)
+    {
+        <section class="panel" aria-label="运行配置">
+            <h2>运行配置</h2>
+            <dl><dt>Bash</dt><dd><code>@target.BashPath</code></dd>
+                <dt>恢复目录</dt><dd><code>@target.RecoveryDirectory</code></dd></dl>
+        </section>
+    }
+    @if (snapshot.Error is null)
+    {
+        <section class="panel" aria-labelledby="log-heading">
+            <div class="section-header"><h2 id="log-heading">最近运行日志</h2><a href="/logs">全部日志 →</a></div>
+            @if (recent.Length == 0)
+            {
+                <p class="muted">暂无运行记录。</p>
+            }
+            else
+            {
+                <LogList Entries="recent" />
             }
         </section>
     }
-    <section class="panel" aria-labelledby="log-heading">
-        <h2 id="log-heading">运行日志</h2>
-        @if (snapshot.Logs.IsEmpty)
-        {
-            <p class="muted">暂无运行记录。</p>
-        }
-        else
-        {
-            <ol class="logs">
-                @foreach (var log in snapshot.Logs)
-                {
-                    <li @key="log.Sequence">
-                        <time datetime="@log.At.ToString("O")">@log.At.ToString("HH:mm:ss")</time>
-                        <code title="@log.RunId">@(log.RunId.ToString("N")[^8..])</code>
-                        <span>@log.Message</span>
-                    </li>
-                }
-            </ol>
-        }
-    </section>
-}
+</ConsoleShell>
 
 @code {
-    private readonly CancellationTokenSource _closed = new();
-    private Task _watch = Task.CompletedTask;
-    private RuntimeSnapshot? _snapshot;
+    private RunTarget? _savedTarget;
+    private string? _previewError;
+    private Guid? _previewRunId;
+    private bool _previewLoaded;
 
-    protected override void OnInitialized()
+    private protected override async Task OnSnapshotAsync(RuntimeSnapshot snapshot, CancellationToken token)
     {
-        _watch = WatchAsync(_closed.Token);
-    }
+        if (snapshot.Status != RuntimeStatus.Stopped || (_previewLoaded && snapshot.RunId == _previewRunId))
+            return;
 
-    private async Task WatchAsync(CancellationToken cancellationToken)
-    {
+        _previewLoaded = true;
+        _previewRunId = snapshot.RunId;
         try
         {
-            await foreach (var snapshot in Controller.WatchAsync(cancellationToken))
-            {
-                _snapshot = snapshot;
-                StateHasChanged();
-            }
+            _savedTarget = await Controller.LoadSavedTargetAsync(token);
+            _previewError = null;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (!token.IsCancellationRequested)
         {
-            // Closing a circuit releases its subscription only.
+            _savedTarget = null;
+            _previewError = RuntimeSnapshot.DescribeStartError(error, null);
         }
+        StateHasChanged();
     }
-
-    async ValueTask IAsyncDisposable.DisposeAsync()
-    {
-        await _closed.CancelAsync();
-        await _watch;
-        _closed.Dispose();
-    }
-
-    private static string StatusText(RuntimeStatus status) => status switch
-    {
-        RuntimeStatus.Starting => "启动中",
-        RuntimeStatus.Running => "运行中",
-        RuntimeStatus.Stopping => "停止中",
-        RuntimeStatus.StartFailed => "启动失败",
-        RuntimeStatus.StopFailed => "停止失败",
-        _ => "已停止"
-    };
 }

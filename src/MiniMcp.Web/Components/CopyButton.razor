@@ -1,0 +1,38 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
+<button type="button" class="secondary compact" aria-label="@Label" disabled="@string.IsNullOrEmpty(Text)"
+        @onclick="CopyAsync">@_feedback</button>
+
+@code {
+    /// <summary>The text to put on the browser clipboard.</summary>
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    /// <summary>The accessible name of this copy action.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    private string _feedback = "";
+    private string? _previous;
+
+    protected override void OnParametersSet()
+    {
+        if (_previous != Text)
+        {
+            _previous = Text;
+            _feedback = Label;
+        }
+    }
+
+    private async Task CopyAsync()
+    {
+        var text = Text;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            if (Text == text)
+                _feedback = "已复制";
+        }
+        catch (JSException)
+        {
+            _feedback = "复制失败，可手动选择文本";
+        }
+    }
+}

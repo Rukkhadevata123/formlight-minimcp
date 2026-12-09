@@ -1,0 +1,61 @@
+@page "/logs"
+@attribute [Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits RuntimePage
+
+@{
+    var logs = Snapshot.Logs;
+    var runs = logs.Reverse().Select(log => log.RunId).Distinct().ToArray();
+    var filtered = logs.Where(log => string.IsNullOrEmpty(RunFilter) || log.RunId == _selectedRun).ToArray();
+    var filteredText = string.Join(Environment.NewLine, filtered.Select(log => log.ExportLine));
+    var selectedText = string.Join(Environment.NewLine, filtered.Where(log => _selected.Contains(log.Sequence)).Select(log => log.ExportLine));
+}
+
+<ConsoleShell State="@Snapshot.Status.ToString()" StatusText="@Snapshot.StatusText">
+    <div class="section-header"><h1>运行日志</h1><a href="/">← 返回概览</a></div>
+    <section class="panel log-panel">
+        <div class="log-toolbar">
+            <label for="run-filter">运行会话</label>
+            <select id="run-filter" @onchange="ChangeFilter">
+                <option value="" selected="@string.IsNullOrEmpty(RunFilter)">全部缓存会话</option>
+                @if (!string.IsNullOrEmpty(RunFilter) && (_selectedRun is null || !runs.Contains(_selectedRun.Value)))
+                {
+                    <option value="@RunFilter" selected>@(_selectedRun is null ? "无效的 RunId" : RunFilter)</option>
+                }
+                @foreach (var id in runs)
+                {
+                    <option @key="id" value="@id" selected="@(id == _selectedRun)">@id</option>
+                }
+            </select>
+        </div>
+        <p class="muted">宿主保留最近 @RuntimeController.LogCapacity 条，当前匹配 @filtered.Length 条。@if (!logs.IsEmpty)
+            {<text>缓存范围 #@logs[0].Sequence – #@logs[^1].Sequence。</text>}</p>
+        @if (filtered.Length > 0)
+        {
+            <div class="log-tools">
+                <CopyButton Text="@selectedText" Label="复制选中" />
+                <CopyButton Text="@filteredText" Label="复制筛选结果" />
+                <a href="@("data:text/plain;charset=utf-8," + Uri.EscapeDataString(filteredText))"
+                   download="@($"minimcp-{_selectedRun?.ToString("D") ?? "all"}.log")">下载 .log</a>
+            </div>
+            <LogList Entries="filtered" Selected="_selected" Toggle="ToggleSelection" />
+        }
+        else
+        {
+            <p class="empty">@(string.IsNullOrEmpty(RunFilter) ? "暂无保留的日志。" : "当前缓存中没有此 RunId 的日志。")</p>
+        }
+        <div class="log-tools log-maintenance">
+            <button class="secondary" @onclick="Reload">重新载入</button>
+            @if (_confirmClear)
+            {
+                <span>将清空所有标签页共用的日志缓存。</span>
+                <button @onclick="Clear">确认清空全部日志</button>
+                <button class="secondary" @onclick="() => _confirmClear = false">取消</button>
+            }
+            else if (!logs.IsEmpty)
+            {
+                <button class="secondary" @onclick="() => _confirmClear = true">清空日志缓存</button>
+            }
+        </div>
+    </section>
+</ConsoleShell>

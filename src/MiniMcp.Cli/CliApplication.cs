@@ -84,6 +84,18 @@ internal static class CliApplication
         {
             return Cancelled;
         }
+        catch (RuntimeCleanupException error)
+        {
+            try
+            {
+                await error.Resources.DisposeAsync();
+            }
+            catch (Exception cleanupError)
+            {
+                return Report(Failure, $"MCP cleanup failed again. {cleanupError.Message}");
+            }
+            return Report(Failure, error.InnerExceptions[0].Message);
+        }
         catch (Exception error)
         {
             return Report(Failure, error.Message);

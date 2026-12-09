@@ -8,10 +8,11 @@
     <link rel="stylesheet" href="@Assets["app.css"]" />
 </head>
 <body>
-    <header class="shell-header"><span>MiniMcp</span></header>
-    <main>
-        <Routes />
-    </main>
+    <Routes />
+    <div id="components-reconnect-modal" role="alert">
+        与管理端的连接已中断。页面显示上次收到的状态。
+        <button type="button" onclick="location.reload()">重新连接</button>
+    </div>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 </html>
