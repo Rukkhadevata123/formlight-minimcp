@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "projectRoot": "./my-project",
+  "port": 8000,
+  "bashPath": "",
+  "authentication": {
+    "mode": "Local"
+  },
+  "recoveryDirectory": ""
+}

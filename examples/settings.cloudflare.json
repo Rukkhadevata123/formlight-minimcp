@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "projectRoot": "/absolute/path/to/my-project",
+  "port": 8000,
+  "bashPath": "",
+  "authentication": {
+    "mode": "CloudflareAccess",
+    "publicOrigin": "https://mcp.example.com",
+    "team": "my-team",
+    "audience": "replace-with-your-access-aud"
+  },
+  "tunnel": {
+    "enabled": true,
+    "executablePath": "",
+    "tokenFilePath": "/absolute/path/to/tunnel-token"
+  },
+  "recoveryDirectory": ""
+}

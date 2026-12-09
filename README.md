@@ -1,31 +1,24 @@
-# formlight-minimcp
+# MiniMcp
 
-MiniMcp 提供 CLI 和 Blazor 本机管理页。MCP 客户端通过本机 Bearer 或 Cloudflare Access 认证后，可以用 `read_file` 分行读取项目文件，用 `bash` 搜索、查询 Git 或运行构建，用 `apply_patch` 预览并应用带恢复记录的文本修改。Bash 使用启动 MiniMcp 的系统账号，拥有该账号的文件、程序和网络访问权限。
+MiniMcp 是运行在个人电脑上的跨平台 MCP 服务（Windows / Linux），提供命令行（CLI）与浏览器本机管理界面（Blazor WebUI）。外部 MCP 客户端通过本机 Bearer 令牌或 Cloudflare Access 认证后，即可通过 Streamable HTTP 访问选定的本机项目。
 
-## 构建与验收
+服务固定提供三个工具：
 
-在仓库根目录用 .NET 11 SDK 执行以下命令。
+| 工具 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `read_file` | 按 1 开始的包含式行号读取项目内 UTF-8 文本文件 | 仅限项目相对路径，单文件上限 256 KiB，返回正文上限 16,000 字符；拒绝符号链接与私密路径。 |
+| `bash` | 启动一次非交互 Bash，用于目录列举、文本搜索、Git 查询与构建 | 默认工作目录为项目根，以启动 MiniMcp 的系统账号权限执行；超时范围 1–600 秒，结束后清理同组子进程；副作用不在补丁恢复范围内。 |
+| `apply_patch` | 预览（`dry_run=true`）或应用多文件文本补丁（新增、更新、移动、删除） | 实际写入前整批预检并自动保存完整恢复记录；支持在本机管理页查看未截断反向 diff 并明确确认恢复。 |
 
-```powershell
-dotnet restore MiniMcp.slnx
-dotnet build MiniMcp.slnx --no-restore
-dotnet run --project tests/MiniMcp.ProtocolChecks --no-build
-dotnet package list --project MiniMcp.slnx --include-transitive --no-restore
-```
+MiniMcp 面向所有者授权的客户端：由所有者通过 CLI 或本机管理页显式启动，已认证客户端可调用上述全部工具。需要进一步限制文件或网络范围时，请使用受限系统账号、容器或虚拟机运行。详情见[安全边界与恢复范围](docs/security.md)。
 
-检查使用临时 v2 配置和项目。可在测试命令末尾加 `-- --filter <组名>` 单独运行一组。`read_file`、`bash` 和 `apply_patch` 使用独立 SDK 客户端通过真实 HTTP 调用，协议版本为 `2026-07-28`。`configuration` 验证配置保存与冲突，`patch_faults` 验证备份、安装、回滚及最终记录写入失败后的磁盘状态。Bash 集成检查需要 Git，以及 Bash 的 `PATH` 中可用的 rg 或 grep。
+## 开始使用
 
-九个测试组的覆盖范围和 Windows 浏览器验收命令见[测试清单](tests/README.md)。
+MiniMcp 运行在 Windows x64 与 Linux x64，需要 **ASP.NET Core Runtime 11**（从源码构建需要 **.NET 11 SDK**）。Bash 在 Windows 上依赖 [Git for Windows](https://git-scm.com/install/windows) 的 Git Bash，在 Linux 上依赖 Bash 与 `util-linux` 提供的 `/usr/bin/setsid`；如需在 `bash` 中执行搜索或 Git 查询，请在 `PATH` 中安装 `rg` / `grep` 与 `git`；启用受管隧道时需要 [cloudflared](https://developers.cloudflare.com/tunnel/downloads/)。项目不自动下载这些外部程序。
 
-日常构建使用 SDK 默认的分析规则。阶段验收时可以用 SDK 的 `Recommended` 风格规则组做一次额外扫描，检查包括 `System.Threading.Lock` 在内的现代 C# 用法。
+### 1. 准备配置文件与本机凭据
 
-```powershell
-dotnet build MiniMcp.slnx --no-restore --no-incremental -p:AnalysisModeStyle=Recommended
-```
-
-## 本机运行
-
-在当前 OS 用户可访问的私有目录中创建 `settings.json`，将 `projectRoot` 指向要操作的项目。设置文件位于项目之外，相对路径以设置文件所在目录为基准。
+在项目目录之外的私有目录（例如 Windows `%LOCALAPPDATA%\MiniMcp\` 或 Linux `~/.config/minimcp/`）创建 `settings.json`，可参考 [本机配置示例](examples/settings.local.json)：
 
 ```json
 {
@@ -33,67 +26,129 @@ dotnet build MiniMcp.slnx --no-restore --no-incremental -p:AnalysisModeStyle=Rec
   "projectRoot": "./my-project",
   "port": 8000,
   "bashPath": "",
-  "authentication": { "mode": "Local" },
+  "authentication": {
+    "mode": "Local"
+  },
   "recoveryDirectory": ""
 }
 ```
 
-在设置文件所在目录生成 `local-mcp-token`。文件保存 32 个随机字节的十六进制表示，共 64 个字符。Windows 可在 PowerShell 中执行。
+若沿用示例中的 `./my-project`，请先在 `settings.json` 所在目录下创建 `my-project` 子目录。也可以把 `projectRoot` 改成已有项目的绝对路径。
+
+在 `settings.json` 所在目录打开终端，生成包含 64 个十六进制字符的本机凭据文件 `local-mcp-token`：
+
+- **Windows（PowerShell）**：
+
+  ```powershell
+  if (-not (Test-Path -LiteralPath ./local-mcp-token)) {
+      $bytes = New-Object byte[] 32
+      $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+      try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+      (-join ($bytes | ForEach-Object { $_.ToString('x2') })) |
+          Set-Content -LiteralPath ./local-mcp-token -Encoding ascii
+  }
+  ```
+
+- **Linux**：
+
+  ```bash
+  (umask 077; set -C; openssl rand -hex 32 > local-mcp-token)
+  ```
+
+Linux 要求 `local-mcp-token` 仅对当前用户可读写（`chmod 600`）。
+
+### 2. 启动本机管理界面（推荐）
+
+从 [GitHub Releases](https://github.com/Rukkhadevata123/formlight-minimcp/releases) 下载对应平台的发布包（`minimcp-win-x64.zip` 或 `minimcp-linux-x64.tar.gz`，内含 `cli/` 与 `web/`），解压后直接运行管理端：
 
 ```powershell
-if (-not (Test-Path -LiteralPath ./local-mcp-token)) {
-    [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) |
-        Set-Content -LiteralPath ./local-mcp-token -Encoding ascii
-}
+# Windows
+.\web\MiniMcp.Web.exe --config C:\path\to\settings.json --port 8765
 ```
 
-Linux 可执行 `(umask 077; set -C; openssl rand -hex 32 > local-mcp-token)`，并确保文件仅对当前用户可读写。
+```bash
+# Linux
+./web/MiniMcp.Web --config /path/to/settings.json --port 8765
+```
 
-在仓库根目录校验并启动，下面的 `./settings.json` 替换为实际路径。
+从源码运行时，在仓库根目录构建。以下命令使用平台默认配置；配置保存在其他位置时，追加 `--config <配置文件的绝对路径>`。
 
 ```powershell
-dotnet run --project src/MiniMcp.Cli --no-build -- check --config ./settings.json
-dotnet run --project src/MiniMcp.Cli --no-build -- run --config ./settings.json
+dotnet build MiniMcp.slnx
+dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 ```
 
-省略 `--config` 时读取 Windows `%LOCALAPPDATA%\MiniMcp\settings.json` 或 Linux `$XDG_CONFIG_HOME/minimcp/settings.json`（默认 `~/.config/minimcp/settings.json`）。`recoveryDirectory` 留空或省略时，Windows 默认使用 `%LOCALAPPDATA%\MiniMcp\recovery`，Linux 默认使用 `$XDG_STATE_HOME/minimcp/recovery`（默认 `~/.local/state/minimcp/recovery`）。自定义恢复目录须与项目目录互不包含。
+打开终端输出的地址 `http://127.0.0.1:8765`，输入同一终端打印的 `Management access code` 登录，然后在**概览**页点击**启动服务**。管理宿主每次启动都会生成新访问码，在该进程运行期间可以重复使用。
 
-Windows 使用 Git for Windows，Linux 需要 Bash 和 util-linux 的 `/usr/bin/setsid`。`bashPath` 留空或省略时自动查找，也可以指定本机 Bash 路径。`check` 会显示解析后的 Bash、项目、监听端口和恢复目录。Git、rg 等程序由非交互 Bash 的 `PATH` 查找。
+- 关闭所有浏览器标签页后，已启动的 MCP 服务仍继续在后台运行；重新打开管理页可继续查看同一会话与保留日志。
+- 在界面中点击**停止服务**后，管理页仍可访问，可继续排查日志、修改配置或审阅历史修改记录。
+- 修改并保存配置不会热更新正在运行的会话，需在概览或设置页点击**重启并应用配置**生效。
 
-每次 `bash` 调用都启动新的非交互 shell，默认在项目根目录执行。可传项目内的相对目录 `workdir` 和 `timeout_seconds`（默认 30 秒，范围 1–600，从开始执行计时）。同一次服务运行中的 Bash 调用排队执行。结果分别返回 `stdout`、`stderr`、`exitCode`、`timedOut` 和 `outputTruncated`。每路最多保留 16,000 个 UTF-16 代码单元；超时返回已捕获的输出和空退出码。命令结束、超时、取消或正常停服时清理同组的子进程。通过 Bash 或 Git 修改文件的恢复由调用方负责。
-
-上面的 `Local` 配置监听 `http://127.0.0.1:8000/mcp`，每次请求携带 `Authorization: Bearer <令牌>`。两种认证方式都在同一 MCP 端口提供 `/healthz`。按 Ctrl+C 停止，Linux 上也可用 SIGTERM。
-
-选择 `authentication.mode = "CloudflareAccess"` 时，填写 HTTPS 根地址 `publicOrigin`、团队名 `team` 和应用的 AUD 标签 `audience`。源站校验 `Cf-Access-Jwt-Assertion` 的签名、签发者、受众及有效期。受管连接使用 `tunnel.enabled`、可选的 `executablePath` 和项目外的 `tokenFilePath`。公网路由的源站填 `http://127.0.0.1:<MCP 端口>`。本机管理页可单独启停或重试连接，页面显示的是本机进程状态。用 `--filter access` 和 `--filter tunnel` 可在本机通过临时签名密钥和替身进程复验。
-
-## 补丁与恢复
-
-`apply_patch` 接受 `patch` 字符串，以及可选的 `dry_run`（默认 `false`）。例如，临时项目的 `notes.txt` 有一行 `draft`，可提交下面的补丁。
-
-```text
-*** Begin Patch
-*** Update File: notes.txt
-@@
--draft
-+reviewed
-*** End Patch
-```
-
-同一批可以增加、更新、移动和删除文件。路径相对项目根目录，更新块按原文精确匹配。传 `dry_run=true` 可查看完整 diff、逐文件变化和统计。超过显示或计算上限时，客户端会收到拆分补丁的提示。实际调用会按当时的文件重新预检，写入前保存并校验备份，成功后返回 `commit.changeId` 和 `commit.runId`。
-
-管理宿主可以通过 `McpRuntime.Recovery` 读取记录，停服维护时可以用 `LocalRecoverySession.Open(configuration)`。先用 `PrepareAsync(changeId)` 取得完整反向 diff，所有者确认后再把同一份预览交给 `RestoreAsync`。确认时会复核项目文件和原记录，成功恢复会生成新的变更记录。遇到最终记录写入错误时，按错误中的记录 ID 核对文件与清单，再决定如何处理。网页上的修改记录和确认界面安排在第七步。
-
-补丁语法、diff 和恢复清单沿用 `winui-final` 的实现与 MIT 授权。恢复清单有自己的版本号，运行配置继续使用 v2。
-
-## 浏览器管理
-
-用上面的 v2 `Local` 配置启动本机管理进程。将示例中的 `--config` 值替换为实际设置文件路径。
+### 3. 或从 CLI 直接运行
 
 ```powershell
-$settingsFile = (Resolve-Path -LiteralPath ./settings.json).Path
-dotnet run --project src/MiniMcp.Web --no-build -- --config $settingsFile --port 8765
+# 校验配置、本机凭据与 Bash 路径
+.\cli\minimcp.exe check --config C:\path\to\settings.json
+# 前台运行 MCP 服务（Ctrl+C 停止，Linux 亦支持 SIGTERM）
+.\cli\minimcp.exe run --config C:\path\to\settings.json
 ```
 
-在 `http://127.0.0.1:8765` 输入终端显示的管理访问码，然后点击「启动服务」。`--port` 设置管理页端口，MCP 仍用设置文件中的端口。已经以 CLI 启动同一配置时，先退出 CLI 释放 MCP 端口。
+从源码运行时，将 `.\cli\minimcp.exe` 替换为 `dotnet run --project src/MiniMcp.Cli --no-build --`。省略 `--config` 时默认读取平台配置目录下的 `settings.json`。
 
-打开第二个标签页，两页会显示同一个 `RunId`。关闭所有管理标签页后，用携带 MCP Bearer 令牌的客户端调用 `read_file`。重新打开管理页时可以看到同一个 `RunId` 和保留的日志。点击「停止服务」后，管理页仍可访问，再启动会生成新的 `RunId`。退出管理进程会关闭它启动的 MCP 监听器。
+### 4. 连接客户端
+
+- **本机 `Local` 模式**：在 MCP 客户端连接 `http://127.0.0.1:8000/mcp`（端口以配置为准），传输方式为 Streamable HTTP，请求头携带 `Authorization: Bearer <local-mcp-token 内容>`。本机健康检查为 `http://127.0.0.1:8000/healthz`。
+- **远程 `CloudflareAccess` 模式**：使用 Cloudflare Access、Managed OAuth 与 Tunnel 接入远程客户端（例如 ChatGPT 网页版），详见 [Cloudflare 远程接入指南](docs/cloudflare.md)。切勿将 `Local` 模式或管理端端口暴露到公网。
+
+## 界面预览
+
+以下截图来自实际运行的 Blazor 管理页，以 2 倍像素密度截取。本机账号和项目路径已替换为示例值。点击图片可查看原图。
+
+[![MiniMcp 概览页](docs/images/overview.png)](docs/images/overview.png)
+
+[![修改记录与完整反向预览](docs/images/recovery.png)](docs/images/recovery.png)
+
+<details>
+<summary>运行日志、运行配置与深色概览</summary>
+
+[![运行日志](docs/images/logs.png)](docs/images/logs.png)
+
+[![运行配置](docs/images/settings.png)](docs/images/settings.png)
+
+[![深色概览](docs/images/overview-dark.png)](docs/images/overview-dark.png)
+
+</details>
+
+## 文档导航
+
+- [配置说明](docs/configuration.md)：v2 `settings.json` 完整字段、平台默认路径、`local-mcp-token` 与依赖校验。
+- [使用指南](docs/usage.md)：CLI 与 Blazor 管理页日常操作、`read_file` / `bash` / `apply_patch` 工具参数及恢复流程。
+- [Cloudflare 远程接入](docs/cloudflare.md)：Access 应用、Managed OAuth、受管 Tunnel 与 ChatGPT 网页版连接步骤。
+- [安全边界与恢复范围](docs/security.md)：可信执行模型、认证与管理端隔离、文件工具约束与补丁恢复上限。
+- [Windows 运行](docs/windows.md) · [Linux 运行与 systemd](docs/linux.md)：发布包部署、源码构建、依赖安装与后台自启动。
+- [排错指南](docs/troubleshooting.md)：配置校验、本机凭据、端口占用与残留资源清理、Cloudflare 网关及恢复冲突排查。
+
+## 构建与检查
+
+在仓库根目录使用 .NET 11 SDK 构建并运行跨平台协议与运行时检查：
+
+```powershell
+dotnet restore MiniMcp.slnx
+dotnet build MiniMcp.slnx --no-restore
+dotnet run --project tests/MiniMcp.ProtocolChecks --no-build
+```
+
+静态分析与风格检查：
+
+```powershell
+dotnet build MiniMcp.slnx --no-restore --no-incremental -p:AnalysisModeStyle=Recommended
+dotnet format style MiniMcp.slnx --no-restore --verify-no-changes --severity warn
+```
+
+全部九组检查的覆盖范围与 Windows Chrome 浏览器验收命令见[测试清单](tests/README.md)。
+
+## 实现参考与许可证
+
+补丁引擎与进程清理采用 C# 实现：补丁格式参考 [OpenAI Codex apply-patch 解析器](https://github.com/openai/codex/blob/main/codex-rs/apply-patch/src/parser.rs)（Apache-2.0）；一次性 Bash 的接口设计参考 [DeepSeek Harness tool-bash](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/shell/tool-bash/README.md)（MIT）；进程组清理使用 Linux [`setsid`](https://man7.org/linux/man-pages/man1/setsid.1.html) 与 Windows [Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)。
+
+本项目采用 [MIT 许可证](LICENSE)。
