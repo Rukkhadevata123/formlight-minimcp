@@ -1,7 +1,8 @@
 <Project>
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
-    <VersionPrefix>1.0.1</VersionPrefix>
+    <RuntimeFrameworkVersion>11.0.1</RuntimeFrameworkVersion>
+    <VersionPrefix>1.1.0</VersionPrefix>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>

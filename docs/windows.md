@@ -2,7 +2,7 @@
 
 ## 1. 环境准备
 
-- **运行发布包**：Windows x64 + **ASP.NET Core Runtime 11**（`Microsoft.AspNetCore.App 11.x` 与 `Microsoft.NETCore.App 11.x`）。
+- **运行发布包**：Windows x64 + **ASP.NET Core Runtime 11.0.1 或后续 11.0 补丁版**（包含 `Microsoft.AspNetCore.App` 与 `Microsoft.NETCore.App`）。
 - **从源码构建**：Windows x64 + **.NET 11 SDK**。
 - **Bash 依赖**：安装 [Git for Windows](https://git-scm.com/install/windows)（MiniMcp 自动查找含 `msys-2.0.dll` 的 `usr\bin\bash.exe`，也可在 `settings.json` 中显式填写 `bashPath`）。
 - **可选程序**：若希望在 `bash` 工具中使用搜索或版本控制，可安装 [ripgrep](https://github.com/BurntSushi/ripgrep/releases) 并确保 `rg` 与 `git` 在 `PATH` 中；启用受管隧道时需要 [cloudflared](https://developers.cloudflare.com/tunnel/downloads/)。
@@ -74,7 +74,7 @@ dotnet run --project src/MiniMcp.Cli --no-build -- check --config C:\path\to\set
 dotnet run --project src/MiniMcp.Cli --no-build -- run --config C:\path\to\settings.json
 ```
 
-如需自行生成依赖本机 ASP.NET Core Runtime 11 的发布目录：
+可用以下命令生成依赖本机 ASP.NET Core Runtime 的发布目录。
 
 ```powershell
 dotnet build MiniMcp.slnx -c Release --no-restore

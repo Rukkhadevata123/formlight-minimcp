@@ -2,7 +2,7 @@
 
 ## 1. 环境准备
 
-- **运行发布包**：Linux x64 + **ASP.NET Core Runtime 11**（`Microsoft.AspNetCore.App 11.x` 与 `Microsoft.NETCore.App 11.x`）。
+- **运行发布包**：Linux x64 + **ASP.NET Core Runtime 11.0.1 或后续 11.0 补丁版**（包含 `Microsoft.AspNetCore.App` 与 `Microsoft.NETCore.App`）。
 - **从源码构建**：Linux x64 + **.NET 11 SDK**。
 - **必需工具**：`bash` 与 `util-linux` 提供的可执行 `/usr/bin/setsid`（用于 `bash` 与受管隧道的进程组清理）。
 - **常用/可选工具**：`git`、`ripgrep`（`rg`）或 `grep`（由非交互 Bash 的 `PATH` 查找）；启用受管隧道时需要 `cloudflared`。
