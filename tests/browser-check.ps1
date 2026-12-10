@@ -49,6 +49,31 @@ function Start-CheckProcess([string]$Exe, [string[]]$Arguments, [bool]$CaptureOu
     return [Diagnostics.Process]::Start($start)
 }
 
+function Wait-ChromeDebugPort([Diagnostics.Process]$Process, [string]$PortFile) {
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($Process.HasExited) {
+            throw "Chrome exited with code $($Process.ExitCode) before publishing its DevTools port."
+        }
+
+        try {
+            # Chrome can create the file before the first line is readable and complete.
+            $content = [IO.File]::ReadAllText($PortFile)
+            if ($content -match '\A([0-9]{1,5})\r?\n') {
+                $port = [int]$Matches[1]
+                if ($port -ge 1 -and $port -le 65535) { return $port }
+            }
+            $lastProbe = 'The file did not contain a complete, valid port line.'
+        }
+        catch [IO.IOException] {
+            $lastProbe = $_.Exception.GetBaseException().Message
+        }
+        Start-Sleep -Milliseconds 100
+    } while ($deadline.Elapsed.TotalSeconds -lt 10)
+
+    throw "Chrome did not publish a DevTools port within 10 seconds. Last attempt: $lastProbe"
+}
+
 function Invoke-Cdp($Socket, [string]$Method, [hashtable]$Parameters = @{}) {
     $id = ++$script:requestId
     $command = @{ id = $id; method = $Method; params = $Parameters } | ConvertTo-Json -Depth 8 -Compress
@@ -221,13 +246,7 @@ try {
         '--headless=new', '--remote-debugging-port=0', "--user-data-dir=$profile", '--no-first-run',
         '--disable-background-networking', '--no-proxy-server', 'about:blank') $false
     $chromeErrors = $chrome.StandardError.ReadToEndAsync()
-    $portFile = Join-Path $profile 'DevToolsActivePort'
-    $deadline = [Diagnostics.Stopwatch]::StartNew()
-    while (-not (Test-Path -LiteralPath $portFile) -and $deadline.Elapsed.TotalSeconds -lt 10) {
-        Start-Sleep -Milliseconds 100
-    }
-    Assert-Check (Test-Path -LiteralPath $portFile) 'Chrome did not start its DevTools endpoint.'
-    $debugPort = Get-Content -LiteralPath $portFile -TotalCount 1
+    $debugPort = Wait-ChromeDebugPort $chrome (Join-Path $profile 'DevToolsActivePort')
     $debugBase = "http://127.0.0.1:$debugPort"
 
     $a = Open-Tab
