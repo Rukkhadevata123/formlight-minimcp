@@ -27,7 +27,7 @@ mode = "none"
 
 [profile]
 name = "MiniMcp"
-avatar = "favicon.svg"
+avatar = "avatar.svg"
 description = "跨平台本机 MCP 服务 · .NET 11 / Blazor"
 bio = "支持 Windows 与 Linux，内置独立浏览器管理页、受管 Cloudflare Tunnel 接入，以及先备份后写入的补丁恢复机制。"
 links = [
