@@ -1,18 +1,26 @@
 navigation = [
+    { text = "首页", link = "index.html" },
     { text = "快速开始", link = "README.md" },
     { text = "使用指南", link = "docs/usage.md" },
-    { text = "排错", link = "docs/troubleshooting.md" },
-    { text = "GitHub", link = "https://github.com/Rukkhadevata123/formlight-minimcp" },
+    { text = "配置说明", link = "docs/configuration.md" },
+    { text = "Cloudflare", link = "docs/cloudflare.md" },
+    { text = "安全边界", link = "docs/security.md" },
+    { text = "排错指南", link = "docs/troubleshooting.md" },
 ]
 
 [site]
 title = "MiniMcp 文档"
-description = "安装 MiniMcp，连接 MCP 客户端，在本机管理项目和恢复文件。"
+description = "跨平台本机 MCP 服务与 Blazor 浏览器控制台使用指南、v2 配置参考、Cloudflare 远程接入与排错文档。"
 language = "zh-CN"
+page_size = 10
+share_image = "docs/images/overview.png"
 
 [author]
 name = "MiniMcp"
 
+[build]
+strict_links = true
+
 [license]
-name = "MIT"
+name = "MIT License"
 url = "https://github.com/Rukkhadevata123/formlight-minimcp/blob/main/LICENSE"

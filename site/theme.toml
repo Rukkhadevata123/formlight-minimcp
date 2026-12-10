@@ -1,14 +1,38 @@
+footer = "MiniMcp 官方文档 · 本机 MCP 服务与 Blazor 控制台"
+
 sidebar = [
     { text = "快速开始", link = "README.md" },
-    { text = "Windows 运行", link = "docs/windows.md" },
-    { text = "Linux 运行与 systemd", link = "docs/linux.md" },
-    { text = "配置说明", link = "docs/configuration.md" },
     { text = "使用指南", link = "docs/usage.md" },
+    { text = "配置说明", link = "docs/configuration.md" },
     { text = "通过 Cloudflare 远程接入", link = "docs/cloudflare.md" },
     { text = "安全边界与恢复范围", link = "docs/security.md" },
+    { text = "Windows 运行", link = "docs/windows.md" },
+    { text = "Linux 运行与 systemd", link = "docs/linux.md" },
     { text = "排错指南", link = "docs/troubleshooting.md" },
     { text = "测试清单", link = "tests/README.md" },
 ]
 
 [brand]
 text = "MiniMcp"
+image = "favicon.svg"
+
+[hero]
+title = "MiniMcp"
+description = "使用 CLI 或 Blazor 管理页启动本机 MCP 服务。受信任的客户端可读取文件、运行 Bash 和应用补丁。补丁修改可在管理页预览并恢复。"
+image = "favicon.svg"
+full_screen = false
+
+[hero.background]
+mode = "none"
+
+[profile]
+name = "MiniMcp"
+avatar = "favicon.svg"
+description = "跨平台本机 MCP 服务 · .NET 11 / Blazor"
+bio = "支持 Windows 与 Linux，内置独立浏览器管理页、受管 Cloudflare Tunnel 接入，以及先备份后写入的补丁恢复机制。"
+links = [
+    { text = "快速开始", link = "README.md" },
+    { text = "Cloudflare 接入", link = "docs/cloudflare.md" },
+    { text = "GitHub 仓库", link = "https://github.com/Rukkhadevata123/formlight-minimcp" },
+    { text = "最新稳定版", link = "https://github.com/Rukkhadevata123/formlight-minimcp/releases/latest" },
+]

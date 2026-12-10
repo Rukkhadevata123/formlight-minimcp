@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="minimcp-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="55%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="minimcp-glyph" x1="16" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dbeafe"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#minimcp-bg)"/>
+  <rect x="13" y="16" width="38" height="32" rx="7" stroke="url(#minimcp-glyph)" stroke-width="3.2" fill="rgba(255,255,255,0.08)"/>
+  <path d="M21 26.5L28 32L21 37.5" stroke="url(#minimcp-glyph)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 37.5H41" stroke="url(#minimcp-glyph)" stroke-width="3.4" stroke-linecap="round"/>
+  <circle cx="43.5" cy="24.5" r="3" fill="#93c5fd"/>
+</svg>

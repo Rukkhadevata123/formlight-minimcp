@@ -2,9 +2,12 @@
 
 这份指南使用 Cloudflare Access 保护 `mcp.example.com`，用远程管理的 Tunnel 将公网请求转发到运行 MiniMcp 的电脑。请将示例中的域名、团队名和路径替换为你自己的值。建议先创建 Access 应用和允许策略，再添加公网路由。
 
-```text
-ChatGPT / 远程 MCP 客户端 → HTTPS + OAuth → Cloudflare Access
-    → Cloudflare Tunnel → cloudflared → 127.0.0.1:8000 → MiniMcp (/mcp)
+```mermaid
+flowchart TD
+    Client["ChatGPT / 远程 MCP 客户端"] -->|"HTTPS + Managed OAuth"| Access["Cloudflare Access 边缘鉴权"]
+    Access -->|"附加 Cf-Access-Jwt-Assertion"| Tunnel["Cloudflare Tunnel"]
+    Tunnel --> Connector["本机 cloudflared 进程"]
+    Connector -->|"转发至 http://127.0.0.1:8000"| Mcp["MiniMcp 源站 (/mcp · 验签 JWT)"]
 ```
 
 前提条件：一个由 Cloudflare 托管且处于 Active 状态的域名、Zero Trust 团队、可用的身份提供商，以及允许添加自定义 MCP 的客户端账户（例如 ChatGPT）。MiniMcp 本身不调用 OpenAI API，不需要 OpenAI API key。

@@ -1,0 +1,26 @@
+/* MiniMcp Docs refinements layered cleanly over Formlight Folio's default theme */
+
+/* Frame WebUI screenshots cleanly against both light and dark surfaces */
+.article-body img {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: var(--shape-sm);
+    box-shadow: var(--elev-1);
+    background: var(--md-surface-lowest);
+}
+
+/* Keep linked screenshot previews crisp without extra underline clutter */
+.article-body a:has(> img) {
+    display: inline-block;
+    text-decoration: none;
+    border-radius: var(--shape-sm);
+}
+
+/* Slight breathing room for dense technical tables */
+.article-body table {
+    font-size: 0.94rem;
+}
+
+.article-body td code,
+.article-body th code {
+    white-space: nowrap;
+}
