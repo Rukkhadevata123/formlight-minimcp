@@ -14,7 +14,7 @@ sidebar = [
 
 [brand]
 text = "MiniMcp"
-image = "favicon.svg"
+image = "avatar.svg"
 
 [hero]
 title = "MiniMcp"

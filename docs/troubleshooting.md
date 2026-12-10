@@ -37,6 +37,7 @@
 - **HTTP `403 Forbidden`**：如果客户端发送了 `Origin`，请核对它与 MCP 请求的协议、主机名和端口是否一致。
 - **`bash` 找不到 `rg` 或 `git`**：每次 `bash` 调用以非交互 `--noprofile --norc` 模式启动，不会加载交互式 `.bashrc` / `.bash_profile`。请确保 `git`、`rg` 等程序位于系统或服务进程的默认 `PATH` 中。
 - **`bash` 返回 `timedOut: true` 或 `outputTruncated: true`**：默认超时 30 秒，可按需提高 `timeout_seconds`（最高 600 秒）；`stdout` 与 `stderr` 各上限 16,000 字符，建议缩小命令输出范围。
+- **怀疑命令卡住或排队过久**。打开管理页的**概览 → 当前 Bash 调用**，查看命令的阶段和已用秒数。**等待执行**表示正在等同一会话的项目写锁，`timeout_seconds` 从取得锁后开始计时。点**查看命令**可核对客户端提交的命令原文。
 
 ## 5. 本机正常，Cloudflare 公网连接失败
 
@@ -53,7 +54,7 @@ curl -i https://mcp.example.com/.well-known/oauth-authorization-server
 1. **公网路由目标**：确认 Tunnel 的 Published application 指向 `http://127.0.0.1:<MCP 端口>`（与 `settings.json` 的 `port` 一致，而非管理页端口 `8765`），且域名 DNS 正常。
 2. **OAuth 登录失败**：核对 Access 应用的 **Managed OAuth** 是否已启用、**Allowed redirect URIs** 是否与客户端页面显示的回调地址完全一致，以及登录邮箱是否被 Allow 策略覆盖。
 3. **JWT 校验拒绝（`401`）**：核对 `authentication.team`（只填前缀）、`authentication.audience`（Access 应用的 AUD Tag，而非 Tunnel token）、`authentication.publicOrigin`（仅 HTTPS 根地址，不加 `/mcp`），以及本机系统时间与访问 `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs` 的网络连通性。
-4. **受管隧道进程退出**：隧道在运行中退出时，本机 MCP 服务会继续运行供诊断。可在概览页查看隧道错误与对应运行日志，确认 `cloudflared` 与 `tokenFilePath` 可读有效后点击**重试隧道**。若 token 泄漏，请在 Cloudflare 轮换后更新本机 token 文件。
+4. **受管隧道诊断与进程退出**。在 CLI 终端或管理页的**运行日志**中按 `RunId` 查找 `cloudflared ·` 开头的条目，可查看连接超时、DNS 解析失败或隧道凭据无效等摘要。连接详情需要支持 JSON 日志的 cloudflared（2025.6.1 或更新版本）。隧道仍在线时，可在 Cloudflare Dashboard 的 **Networking → Tunnels → 对应隧道 → Live logs** 查看实时输出。隧道退出后本机 MCP 仍在运行，修复后可在概览页点击**重试隧道**。若 token 泄漏，请在 Cloudflare 轮换后更新本机 token 文件。
 
 ## 6. 补丁被拒绝或恢复出现冲突
 

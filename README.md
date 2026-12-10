@@ -82,6 +82,7 @@ dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 
 - 关闭所有浏览器标签页后，已启动的 MCP 服务仍继续在后台运行；重新打开管理页可继续查看同一会话与保留日志。
 - 在界面中点击**停止服务**后，管理页仍可访问，可继续排查日志、修改配置或审阅历史修改记录。
+- 管理页的**运行日志**会显示工具调用和受管 `cloudflared` 隧道的脱敏摘要。从 CLI 启动服务时，摘要会输出到终端。Bash 命令执行或排队时，概览页的**当前 Bash 调用**可按需展开命令。
 - 修改并保存配置不会热更新正在运行的会话，需在概览或设置页点击**重启并应用配置**生效。
 
 ### 3. 或从 CLI 直接运行
@@ -109,9 +110,11 @@ dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 [![修改记录与完整反向预览](docs/images/recovery.png)](docs/images/recovery.png)
 
 <details>
-<summary>运行日志、运行配置与深色概览</summary>
+<summary>实时 Bash 调用、运行日志、运行配置与深色概览</summary>
 
-[![运行日志](docs/images/logs.png)](docs/images/logs.png)
+[![概览页实时 Bash 调用与排队状态](docs/images/overview-bash.png)](docs/images/overview-bash.png)
+
+[![运行日志（含工具调用完成摘要）](docs/images/logs.png)](docs/images/logs.png)
 
 [![运行配置](docs/images/settings.png)](docs/images/settings.png)
 

@@ -18,7 +18,7 @@ DOCUMENT_METADATA = {
     },
     "docs/usage.md": {
         "title": "使用指南",
-        "description": "掌握 CLI 命令与退出码、Blazor 管理页四页操作与生命周期语义，以及 read_file、bash、apply_patch 完整参数参考。",
+        "description": "掌握 CLI 与 Blazor 管理页四页操作、实时 Bash 活动与工具调用日志摘要，以及 read_file、bash、apply_patch 完整参数参考。",
         "category": ["核心指南"],
         "tags": ["Blazor WebUI", "CLI", "MCP 工具", "补丁恢复"],
         "star": True,
@@ -42,7 +42,7 @@ DOCUMENT_METADATA = {
     },
     "docs/security.md": {
         "title": "安全边界与恢复范围",
-        "description": "理解可信执行账号模型、Local 与 CloudflareAccess 认证校验、管理端回环隔离、文件工具边界及补丁恢复上限。",
+        "description": "理解可信执行账号模型、Local 与 CloudflareAccess 认证校验、管理端隔离、日志脱敏边界及补丁恢复上限。",
         "category": ["核心指南"],
         "tags": ["安全边界", "认证", "补丁恢复"],
         "star": False,
