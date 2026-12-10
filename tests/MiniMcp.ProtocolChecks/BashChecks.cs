@@ -46,6 +46,7 @@ internal static class BashChecks
         Assert(timeout.GetProperty("stdout").GetString() == "partial", "Timeout preserves partial output.");
         Assert(File.Exists(Path.Combine(project, "timeout.ready")), "The timeout exercised a live child.");
         Assert(activity.GetCalls().Count == 0, "Completed, rejected and timed-out calls must leave the active list.");
+        Assert(activity.LastCompleted is { TimedOut: true, ExitCode: null }, "The most recent completed Bash call is retained in memory.");
 
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         var pending = CallAsync(ChildCommand("cancel") + "\nwait", ".", 30, cancel.Token);
@@ -67,6 +68,8 @@ internal static class BashChecks
         }
         var again = await RunAsync("printf ready");
         Assert(again.GetProperty("stdout").GetString() == "ready", "A fresh shell works after cancellation.");
+        Assert(activity.LastCompleted is { Command: "printf ready", ExitCode: 0, TimedOut: false, Cancelled: false },
+            "A later Bash call replaces the retained completed call.");
 
         async Task<JsonElement> RunAsync(string command, string workdir = ".", int seconds = 30)
         {

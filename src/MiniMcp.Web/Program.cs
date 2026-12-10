@@ -36,6 +36,8 @@ internal static class ManagementHost
         var origin = $"http://127.0.0.1:{port}";
         var accessCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         var accessCodeBytes = Encoding.ASCII.GetBytes(accessCode);
+        var antiforgeryCookiePrefix = $"MiniMcp.Antiforgery.{port}.";
+        var antiforgeryCookieName = $"{antiforgeryCookiePrefix}{Guid.NewGuid():N}";
         var settingsPath = builder.Configuration["config"];
         var workingDirectory = Directory.GetCurrentDirectory();
 
@@ -55,6 +57,8 @@ internal static class ManagementHost
             options.IncludeFailureMessage = false;
         });
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        // Cookie matching ignores ports, and the protection key only lives for this startup.
+        builder.Services.AddAntiforgery(options => options.Cookie.Name = antiforgeryCookieName);
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
         {
             options.LoginPath = "/sign-in";
@@ -88,6 +92,18 @@ internal static class ManagementHost
             }
 
             context.Response.Headers.XFrameOptions = "DENY";
+
+            if (HttpMethods.IsGet(context.Request.Method) && context.Request.Path == "/sign-in")
+            {
+                foreach (var name in context.Request.Cookies.Keys)
+                {
+                    if (name.StartsWith(antiforgeryCookiePrefix, StringComparison.Ordinal) && name != antiforgeryCookieName)
+                    {
+                        context.Response.Cookies.Delete(name);
+                    }
+                }
+            }
+
             await next(context);
         });
         app.UseAuthentication();

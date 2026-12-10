@@ -1,14 +1,38 @@
 <div class="console" data-enhance-nav="@(ProtectDraftNavigation ? "false" : null)">
     <aside class="rail">
-        <div class="brand">MiniMcp</div>
-        <div class="status rail-status" data-state="@State">MCP · @StatusText</div>
+        <div class="rail-head">
+            <div class="brand">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+                        <path d="M8 10l3 2.5L8 15"></path>
+                        <path d="M13 15h3.5"></path>
+                    </svg>
+                </span>
+                <span>MiniMcp</span>
+            </div>
+            <div class="status rail-status" data-state="@State">MCP · @StatusText</div>
+        </div>
         <nav aria-label="管理导航">
             <NavLink href="/" Match="NavLinkMatch.All">概览</NavLink>
             <NavLink href="/logs">运行日志</NavLink>
             <NavLink href="/recovery">修改记录</NavLink>
             <NavLink href="/settings" data-enhance-nav="false">设置</NavLink>
         </nav>
-        <p class="host-note">管理端在线<br />关闭标签页后，MCP 服务继续运行。</p>
+        <div class="rail-footer">
+            <p class="host-note">
+                <span class="host-online">管理端在线</span>
+                <span>关闭标签页后，MCP 服务继续运行。</span>
+            </p>
+            <button type="button" class="secondary compact theme-toggle" data-theme-toggle aria-label="切换深浅主题" onclick="window.miniMcpTheme?.toggle()">
+                <svg class="theme-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+                </svg>
+                <span class="theme-label-to-dark">深色主题</span>
+                <span class="theme-label-to-light">浅色主题</span>
+            </button>
+        </div>
     </aside>
     <main>
         @if (PendingRestart)

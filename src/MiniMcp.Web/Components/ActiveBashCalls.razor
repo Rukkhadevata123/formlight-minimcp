@@ -1,22 +1,55 @@
 @using MiniMcp.Services.Processes
 @implements IAsyncDisposable
 
-<section class="panel bash-activity" aria-labelledby="bash-activity-heading">
-    <h2 id="bash-activity-heading">当前 Bash 调用</h2>
-    @foreach (var call in Calls)
+@{
+    var active = Calls.Count > 0;
+    var heading = active ? "当前 Bash 调用" : "最近 Bash 调用";
+}
+
+<section class="panel bash-activity" data-phase="@(active ? "active" : "completed")" aria-labelledby="bash-activity-heading">
+    <div class="section-header">
+        <h2 id="bash-activity-heading">@heading</h2>
+        @if (!active && LastCompleted is not null)
+        {
+            <span class="muted bash-note">保留至下次 Bash 调用 · 不写入导出日志</span>
+        }
+    </div>
+    @if (active)
     {
-        var expanded = _expanded.Contains(call.Id);
-        <div class="bash-call" @key="call.Id">
+        @foreach (var call in Calls)
+        {
+            var expanded = !_collapsed.Contains(call.Id);
+            <div class="bash-call" data-state="@(call.Running ? "running" : "queued")" @key="call.Id">
+                <div class="value-line">
+                    <strong class="phase-pill" data-tone="@(call.Running ? "accent" : "warning")">@(call.Running ? "运行中" : "等待执行")</strong>
+                    <span class="muted">@((long)call.Elapsed.TotalSeconds) 秒</span>
+                    <span>工作目录 <code>@call.Workdir</code></span>
+                    <button type="button" class="secondary compact" aria-expanded="@(expanded ? "true" : "false")"
+                            @onclick="() => Toggle(call.Id)">@(expanded ? "收起命令" : "查看命令")</button>
+                </div>
+                @if (expanded)
+                {
+                    <pre><code>@call.Command</code></pre>
+                }
+            </div>
+        }
+    }
+    else if (LastCompleted is { } last)
+    {
+        var expanded = !_collapsed.Contains(last.Id);
+        var (label, tone) = DescribeOutcome(last);
+        <div class="bash-call" data-state="completed" @key="last.Id">
             <div class="value-line">
-                <strong>@(call.Running ? "运行中" : "等待执行")</strong>
-                <span class="muted">@((long)call.Elapsed.TotalSeconds) 秒</span>
-                <span>工作目录 <code>@call.Workdir</code></span>
+                <strong class="phase-pill" data-tone="@tone">@label</strong>
+                <span class="muted">@FormatDuration(last.Elapsed)</span>
+                <time datetime="@last.FinishedAt.ToString("O")" title="@last.FinishedAt.ToString("g")">@last.FinishedAt.ToString("HH:mm:ss")</time>
+                <span>工作目录 <code>@last.Workdir</code></span>
                 <button type="button" class="secondary compact" aria-expanded="@(expanded ? "true" : "false")"
-                        @onclick="() => Toggle(call.Id)">@(expanded ? "收起命令" : "查看命令")</button>
+                        @onclick="() => Toggle(last.Id)">@(expanded ? "收起命令" : "查看命令")</button>
             </div>
             @if (expanded)
             {
-                <pre><code>@call.Command</code></pre>
+                <pre><code>@last.Command</code></pre>
             }
         </div>
     }
@@ -26,7 +59,10 @@
     /// <summary>Calls currently waiting or executing in this run.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<BashInvocation> Calls { get; set; } = [];
 
-    private readonly HashSet<Guid> _expanded = [];
+    /// <summary>The most recently finished Bash call retained after execution.</summary>
+    [Parameter] public BashCompletion? LastCompleted { get; set; }
+
+    private readonly HashSet<Guid> _collapsed = [];
     private readonly PeriodicTimer _timer = new(TimeSpan.FromSeconds(1));
     private Task _ticks = Task.CompletedTask;
 
@@ -37,19 +73,47 @@
 
     protected override void OnParametersSet()
     {
-        _expanded.RemoveWhere(id => !Calls.Any(call => call.Id == id));
+        // Keep manual collapse across phase changes until the card is replaced.
+        _collapsed.RemoveWhere(id => Calls.Count > 0
+            ? !Calls.Any(call => call.Id == id)
+            : LastCompleted?.Id != id);
     }
 
     private void Toggle(Guid id)
     {
-        if (!_expanded.Remove(id))
-            _expanded.Add(id);
+        if (!_collapsed.Remove(id))
+        {
+            _collapsed.Add(id);
+        }
+    }
+
+    private static (string Label, string Tone) DescribeOutcome(BashCompletion call)
+    {
+        if (call.Cancelled)
+            return ("已取消", "muted");
+        if (call.TimedOut)
+            return ("已超时", "error");
+        if (call.Failed)
+            return ("执行失败", "error");
+        return call.ExitCode == 0
+            ? ("已完成 · 退出码 0", "running")
+            : ($"已结束 · 退出码 {call.ExitCode}", "warning");
+    }
+
+    private static string FormatDuration(TimeSpan elapsed)
+    {
+        return elapsed.TotalSeconds < 1
+            ? $"{Math.Max(1, (long)Math.Round(elapsed.TotalMilliseconds))} ms"
+            : $"{elapsed.TotalSeconds:0.0} 秒";
     }
 
     private async Task RefreshElapsedAsync()
     {
         while (await _timer.WaitForNextTickAsync())
-            StateHasChanged();
+        {
+            if (Calls.Count > 0)
+                StateHasChanged();
+        }
     }
 
     public async ValueTask DisposeAsync()

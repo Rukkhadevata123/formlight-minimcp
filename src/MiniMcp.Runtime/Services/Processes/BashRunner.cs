@@ -25,6 +25,11 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
         using var call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping);
         var invocation = new BashInvocation(Guid.NewGuid(), workdir, command, false, Stopwatch.GetTimestamp());
         var ownsWorkspace = false;
+        var startedAt = invocation.Since;
+        var executed = false;
+        BashResult? result = null;
+        var cancelled = false;
+        var failed = false;
         try
         {
             activity.Update(invocation);
@@ -32,11 +37,34 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
             ownsWorkspace = true;
             var start = ProcessGroup.CreateShell(bashPath, workspace.ResolveDirectory(workdir),
                 """IFS= read -r -d '' script || exit 125; exec "$BASH" --noprofile --norc -c "$script" </dev/null""");
-            return await ExecuteAsync(start, invocation, timeoutSeconds, call.Token);
+            startedAt = Stopwatch.GetTimestamp();
+            executed = true;
+            result = await ExecuteAsync(start, invocation with { Since = startedAt }, timeoutSeconds, call.Token);
+            return result;
+        }
+        catch (OperationCanceledException) when (call.IsCancellationRequested)
+        {
+            cancelled = true;
+            throw;
+        }
+        catch (Exception)
+        {
+            failed = true;
+            throw;
         }
         finally
         {
-            activity.Remove(invocation.Id);
+            if (executed || cancelled)
+            {
+                var elapsed = Stopwatch.GetElapsedTime(startedAt);
+                activity.Complete(invocation.Id, new BashCompletion(
+                    invocation.Id, workdir, command, elapsed,
+                    result?.ExitCode, result?.TimedOut ?? false, cancelled, failed, DateTimeOffset.Now));
+            }
+            else
+            {
+                activity.Remove(invocation.Id);
+            }
             if (ownsWorkspace)
                 workspace.Mutations.Release();
         }

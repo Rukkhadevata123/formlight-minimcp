@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <base href="/" />
     <title>MiniMcp</title>
+    <script src="@Assets["theme.js"]"></script>
     <link rel="stylesheet" href="@Assets["app.css"]" />
 </head>
 <body>
@@ -14,5 +15,9 @@
         <button type="button" onclick="location.reload()">重新连接</button>
     </div>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script>
+        // Enhanced navigation reapplies the server-rendered HTML attributes.
+        Blazor.addEventListener("enhancedload", window.miniMcpTheme.restore);
+    </script>
 </body>
 </html>

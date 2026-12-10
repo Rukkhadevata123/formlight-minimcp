@@ -9,6 +9,10 @@ public sealed record BashInvocation(Guid Id, string Workdir, string Command, boo
     public TimeSpan Elapsed => Stopwatch.GetElapsedTime(Since);
 }
 
+/// <summary>The most recently finished Bash call retained in memory for local inspection.</summary>
+public sealed record BashCompletion(Guid Id, string Workdir, string Command, TimeSpan Elapsed,
+    int? ExitCode, bool TimedOut, bool Cancelled, bool Failed, DateTimeOffset FinishedAt);
+
 /// <summary>Transient calls belonging to one listener, available to the local management host.</summary>
 public sealed class BashActivity
 {
@@ -17,6 +21,17 @@ public sealed class BashActivity
 
     /// <summary>Raised after a call enters, changes phase or leaves.</summary>
     public event Action? Changed;
+
+    /// <summary>Returns the most recently completed call for this listener, if any.</summary>
+    public BashCompletion? LastCompleted
+    {
+        get
+        {
+            lock (_gate)
+                return field;
+        }
+        private set;
+    }
 
     /// <summary>Returns the calls currently waiting for the workspace or executing.</summary>
     public IReadOnlyList<BashInvocation> GetCalls()
@@ -29,6 +44,16 @@ public sealed class BashActivity
     {
         lock (_gate)
             _calls[call.Id] = call;
+        NotifyChanged();
+    }
+
+    internal void Complete(Guid id, BashCompletion completion)
+    {
+        lock (_gate)
+        {
+            _calls.Remove(id);
+            LastCompleted = completion;
+        }
         NotifyChanged();
     }
 

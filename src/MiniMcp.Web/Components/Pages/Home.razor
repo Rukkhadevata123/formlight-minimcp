@@ -11,11 +11,12 @@
     var target = stopped ? _savedTarget : snapshot.Target;
     var recent = snapshot.Logs.Where(log => log.RunId == runId).TakeLast(5).ToArray();
     var bashCalls = snapshot.BashActivity?.GetCalls();
+    var lastBash = snapshot.BashActivity?.LastCompleted;
 }
 
 <ConsoleShell State="@snapshot.Status.ToString()" StatusText="@snapshot.StatusText">
     <h1>概览</h1>
-    <section class="panel" aria-label="服务状态">
+    <section class="panel hero-panel" data-state="@snapshot.Status" aria-label="服务状态">
         <div class="service-header">
             <h2 id="runtime-status" class="status" data-state="@snapshot.Status" role="status">@snapshot.StatusText</h2>
             <div class="actions">
@@ -32,8 +33,10 @@
                         <button class="secondary" @onclick="() => Controller.CancelStartupAsync(runId)">取消启动</button>
                         break;
                     case RuntimeStatus.Running:
+                        <button class="danger" @onclick="() => Controller.StopRunAsync(runId)">停止服务</button>
+                        break;
                     case RuntimeStatus.CleanupRequired:
-                        <button @onclick="() => Controller.StopRunAsync(runId)">@(snapshot.Status == RuntimeStatus.Running ? "停止服务" : "停止并清理残留资源")</button>
+                        <button @onclick="() => Controller.StopRunAsync(runId)">停止并清理残留资源</button>
                         break;
                 }
             </div>
@@ -52,9 +55,9 @@
         <p class="muted">Bash 可访问此账号可用的文件、程序和网络。补丁恢复仅覆盖 apply_patch 写入的修改。</p>
     </section>
 
-    @if (bashCalls is { Count: > 0 })
+    @if (bashCalls is { Count: > 0 } || lastBash is not null)
     {
-        <ActiveBashCalls @key="runId" Calls="bashCalls" />
+        <ActiveBashCalls @key="runId" Calls="bashCalls ?? []" LastCompleted="lastBash" />
     }
 
     @if (snapshot.Status == RuntimeStatus.Running && !snapshot.PendingChanges.IsEmpty)
