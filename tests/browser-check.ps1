@@ -130,7 +130,7 @@ function Open-Tab {
     return @{ Id = $page.id; Socket = $socket }
 }
 
-function Invoke-McpTool([string]$Name, [hashtable]$Arguments) {
+function Invoke-McpTool([string]$Name, [hashtable]$Arguments, [switch]$ExpectError, [switch]$Background) {
     $call = @{
         jsonrpc = '2.0'; id = 1; method = 'tools/call'
         params = @{
@@ -142,16 +142,24 @@ function Invoke-McpTool([string]$Name, [hashtable]$Arguments) {
             }
         }
     } | ConvertTo-Json -Depth 8 -Compress
-    $response = Invoke-WebRequest -Method Post -Uri "$mcpUrl/mcp" -ContentType 'application/json' -Body $call -Headers @{
+    $headers = @{
         Authorization = "Bearer $token"
         Accept = 'application/json, text/event-stream'
         'Mcp-Protocol-Version' = '2026-07-28'
         'Mcp-Method' = 'tools/call'
         'Mcp-Name' = $Name
-    } -TimeoutSec 5
+    }
+    $request = @{ Method='Post'; Uri="$mcpUrl/mcp"; ContentType='application/json'; Body=$call; Headers=$headers }
+    if ($Background) {
+        return Start-ThreadJob -ArgumentList $request -ScriptBlock {
+            param($Request)
+            (Invoke-WebRequest @Request -TimeoutSec 60 -ErrorAction Stop).Content
+        }
+    }
+    $response = Invoke-WebRequest @request -TimeoutSec 5
     $line = ($response.Content -split '\r?\n' | Where-Object { $_.StartsWith('data: ') } | Select-Object -First 1)
     $result = if ($line) { $line.Substring(6) | ConvertFrom-Json } else { $response.Content | ConvertFrom-Json }
-    Assert-Check (-not $result.result.isError) "The independent MCP tool $Name failed."
+    Assert-Check ($null -ne $result.result -and [bool]$result.result.isError -eq $ExpectError.IsPresent) "Unexpected MCP result for $Name."
     return $result.result.structuredContent
 }
 
@@ -445,7 +453,8 @@ try {
 
     $c = Open-Tab
     Assert-Check ((Wait-Page $c $runningId 'reopened tab running state') -ceq $runId) 'Reopening the page changed the RunId.'
-    Assert-Check ((Wait-Page $c 'document.querySelector(".logs li:last-child span")?.textContent' 'retained startup log') -ceq $originalLog) 'Reopening lost the startup log.'
+    $startupText = $originalLog | ConvertTo-Json -Compress
+    $null = Wait-Page $c "Array.from(document.querySelectorAll('.logs li span')).some(s => s.textContent === $startupText)" 'retained startup log'
     Write-Output 'PASS authenticated read_file after all management tabs close; reopen preserves RunId and logs'
 
     $null = Eval $c 'document.querySelector(".actions button:last-child").click()'
@@ -456,6 +465,60 @@ try {
     Assert-Check ($newRunId -cne $runId) 'Restart reused the previous RunId.'
     Read-Mcp
     Write-Output 'PASS management stays active after stop; restarting creates a new RunId and serves read_file'
+
+    $null = Invoke-McpTool 'bash' @{ command = 'printf private-command-output; exit 7' }
+    $patch = "*** Begin Patch`n*** Add File: private-path.txt`n+private-patch-content`n*** End Patch"
+    $null = Invoke-McpTool 'apply_patch' @{ patch = $patch; dry_run = $true }
+    $applied = Invoke-McpTool 'apply_patch' @{ patch = $patch }
+    $null = Invoke-McpTool 'read_file' @{ path = 'private-missing-file' } -ExpectError
+    $null = Invoke-Cdp $c.Socket 'Page.navigate' @{ url = "$webUrl/logs?runId=$newRunId" }
+    $export = Wait-Page $c 'document.querySelector("a[download]") && decodeURIComponent(document.querySelector("a[download]").href.split(",")[1])' 'run log export'
+    $calls = @($export -split '\r?\n' | Where-Object { $_ -match ' (read_file|bash|apply_patch) · ' })
+    Assert-Check ($calls.Count -eq 5) 'Expected one completion per tool call in this run.'
+    $outcomes = @('read_file · \d+ ms · 成功', 'bash · \d+ ms · 退出码 7', 'apply_patch · \d+ ms · 预演 · 1 个文件',
+        "apply_patch · \d+ ms · 已提交 · 1 个文件 · changeId=$($applied.commit.changeId)", 'read_file · \d+ ms · 失败')
+    for ($i = 0; $i -lt $calls.Count; $i++) {
+        Assert-Check ($calls[$i].Contains($newRunId) -and $calls[$i] -match $outcomes[$i]) "Unexpected tool summary at index $i."
+    }
+    Assert-Check ($export -notmatch 'private-|sample\.txt|second|printf|Begin Patch') 'Private tool inputs or output reached the exported log.'
+    Write-Output 'PASS run-filtered tool summaries and redacted log export'
+
+    $null = Invoke-Cdp $c.Socket 'Page.navigate' @{ url=$webUrl }
+    $null = Wait-Page $c $runningId 'return to running overview'
+    $subdir = $project.CreateSubdirectory('live-workdir')
+    $gate = Join-Path $subdir.FullName 'release'
+    $command = "# private-live <test>&`nwhile [[ ! -f release ]]; do sleep 0.1; done"
+    $first = Invoke-McpTool bash @{ command=$command; workdir='live-workdir'; timeout_seconds=45 } -Background
+    $second = $null
+    try {
+        $null = Wait-Page $c "document.querySelector('.bash-call strong')?.textContent === '运行中'" 'executing Bash'
+        Assert-Check (Eval $c "document.querySelector('.bash-call').innerText.includes('live-workdir') && !document.querySelector('.bash-call pre')") 'Working directory or initial command disclosure is wrong.'
+        $null = Eval $c "document.querySelector('.bash-call button').click()"
+        $raw = Wait-Page $c "document.querySelector('.bash-call pre code')?.textContent" 'expanded command'
+        Assert-Check ($raw -ceq $command) 'Expanded text does not match the submitted command.'
+        $second = Invoke-McpTool bash @{ command='while [[ ! -f release-next ]]; do sleep 0.1; done # private-queued'; timeout_seconds=45 } -Background
+        $other = Open-Tab
+        $null = Wait-Page $other "document.querySelectorAll('.bash-call').length === 2 && document.querySelector('.bash-activity').innerText.includes('等待执行')" 'queued call in a newly opened tab'
+        Assert-Check (Eval $other "!document.querySelector('.bash-call pre')") 'Expanding a command affected another tab.'
+        $null = Wait-Page $c "parseInt(document.querySelector('.bash-call .muted').textContent) >= 1" 'updating elapsed time'
+        [IO.File]::WriteAllText($gate, '')
+        $null = Wait-Page $c "document.querySelectorAll('.bash-call').length === 1 && document.querySelector('.bash-call strong').textContent === '运行中' && document.querySelector('.bash-call code').textContent === '.'" 'queued call takes the workspace'
+        Assert-Check (Eval $c "!document.querySelector('.bash-call pre')") 'Completed command disclosure survived the handoff.'
+        [IO.File]::WriteAllText((Join-Path $project.FullName 'release-next'), '')
+        $null = Wait-Page $other "!document.querySelector('.bash-activity')" 'completed calls removed'
+        foreach ($job in @($first, $second)) {
+            $reply = Receive-Job $job -Wait -ErrorAction Stop
+            Assert-Check ($reply -match '"exitCode"\s*:\s*0') 'A live Bash fixture failed.'
+        }
+        $null = Invoke-Cdp $c.Socket 'Page.navigate' @{ url="$webUrl/logs?runId=$newRunId" }
+        $export = Wait-Page $c 'document.querySelector("a[download]") && decodeURIComponent(document.querySelector("a[download]").href.split(",")[1])' 'export after live calls'
+        Assert-Check ($export -notmatch 'private-|live-workdir|release-next') 'Live command or directory leaked into history.'
+        Write-Output 'PASS active and queued Bash calls, elapsed time, per-tab command disclosure and history redaction'
+    } finally {
+        [IO.File]::WriteAllText($gate, '')
+        [IO.File]::WriteAllText((Join-Path $project.FullName 'release-next'), '')
+        foreach ($job in @($first, $second)) { if ($job) { Remove-Job $job -Force } }
+    }
 }
 catch {
     if ($server -and -not $server.HasExited) { $server.Kill($true); $server.WaitForExit() }

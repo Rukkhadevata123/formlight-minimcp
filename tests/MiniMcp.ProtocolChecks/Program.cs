@@ -161,7 +161,7 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
     }
     if (group == "bash")
     {
-        await BashChecks.RunAsync(client, project, cancellationToken);
+        await BashChecks.RunAsync(client, project, runtime.BashActivity, cancellationToken);
         await CheckHostStopAsync(configuration, http, cancellationToken);
         return;
     }
@@ -242,6 +242,7 @@ static async Task CheckHostStopAsync(RuntimeConfiguration configuration, HttpCli
         await BashChecks.WaitForMarkerAsync(configuration.ProjectRoot, "stop", token);
     }
     using var response = await pending;
+    Assert(runtime.BashActivity.GetCalls().Count == 0, "Stopping the listener clears its live Bash command.");
     var body = await response.Content.ReadAsStringAsync(token);
     Assert(!body.Contains("\"exitCode\":0", StringComparison.Ordinal), "Host stop interrupted the command.");
     await Task.Delay(TimeSpan.FromSeconds(4), token);

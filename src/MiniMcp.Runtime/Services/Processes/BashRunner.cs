@@ -9,7 +9,7 @@ namespace MiniMcp.Services.Processes;
 internal sealed record BashResult([property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? ExitCode,
     string Stdout, string Stderr, bool TimedOut, bool OutputTruncated);
 
-internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, CancellationToken stopping)
+internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, BashActivity activity, CancellationToken stopping)
 {
     private const int OutputLimit = 16_000;
     private static readonly UTF8Encoding Utf8 = new(false);
@@ -23,20 +23,26 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ca
             throw new WorkspaceException("timeout_seconds must be between 1 and 600.");
 
         using var call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping);
-        await workspace.Mutations.WaitAsync(call.Token);
+        var invocation = new BashInvocation(Guid.NewGuid(), workdir, command, false, Stopwatch.GetTimestamp());
+        var ownsWorkspace = false;
         try
         {
+            activity.Update(invocation);
+            await workspace.Mutations.WaitAsync(call.Token);
+            ownsWorkspace = true;
             var start = ProcessGroup.CreateShell(bashPath, workspace.ResolveDirectory(workdir),
                 """IFS= read -r -d '' script || exit 125; exec "$BASH" --noprofile --norc -c "$script" </dev/null""");
-            return await ExecuteAsync(start, command, timeoutSeconds, call.Token);
+            return await ExecuteAsync(start, invocation, timeoutSeconds, call.Token);
         }
         finally
         {
-            workspace.Mutations.Release();
+            activity.Remove(invocation.Id);
+            if (ownsWorkspace)
+                workspace.Mutations.Release();
         }
     }
 
-    private static async Task<BashResult> ExecuteAsync(ProcessStartInfo start, string command, int timeoutSeconds,
+    private async Task<BashResult> ExecuteAsync(ProcessStartInfo start, BashInvocation invocation, int timeoutSeconds,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -52,8 +58,9 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ca
         {
             if (OperatingSystem.IsWindows())
                 job = ProcessGroup.AttachWindowsJob(process);
+            activity.Update(invocation with { Running = true, Since = Stopwatch.GetTimestamp() });
             // Only the bootstrap has started. One NUL-terminated frame releases the actual command.
-            await process.StandardInput.BaseStream.WriteAsync(Utf8.GetBytes(command + '\0'), deadline.Token);
+            await process.StandardInput.BaseStream.WriteAsync(Utf8.GetBytes(invocation.Command + '\0'), deadline.Token);
             process.StandardInput.Close();
             await process.WaitForExitAsync(deadline.Token);
             exitCode = process.ExitCode;

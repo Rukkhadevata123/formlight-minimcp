@@ -1,0 +1,60 @@
+@using MiniMcp.Services.Processes
+@implements IAsyncDisposable
+
+<section class="panel bash-activity" aria-labelledby="bash-activity-heading">
+    <h2 id="bash-activity-heading">当前 Bash 调用</h2>
+    @foreach (var call in Calls)
+    {
+        var expanded = _expanded.Contains(call.Id);
+        <div class="bash-call" @key="call.Id">
+            <div class="value-line">
+                <strong>@(call.Running ? "运行中" : "等待执行")</strong>
+                <span class="muted">@((long)call.Elapsed.TotalSeconds) 秒</span>
+                <span>工作目录 <code>@call.Workdir</code></span>
+                <button type="button" class="secondary compact" aria-expanded="@(expanded ? "true" : "false")"
+                        @onclick="() => Toggle(call.Id)">@(expanded ? "收起命令" : "查看命令")</button>
+            </div>
+            @if (expanded)
+            {
+                <pre><code>@call.Command</code></pre>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    /// <summary>Calls currently waiting or executing in this run.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<BashInvocation> Calls { get; set; } = [];
+
+    private readonly HashSet<Guid> _expanded = [];
+    private readonly PeriodicTimer _timer = new(TimeSpan.FromSeconds(1));
+    private Task _ticks = Task.CompletedTask;
+
+    protected override void OnInitialized()
+    {
+        _ticks = RefreshElapsedAsync();
+    }
+
+    protected override void OnParametersSet()
+    {
+        _expanded.RemoveWhere(id => !Calls.Any(call => call.Id == id));
+    }
+
+    private void Toggle(Guid id)
+    {
+        if (!_expanded.Remove(id))
+            _expanded.Add(id);
+    }
+
+    private async Task RefreshElapsedAsync()
+    {
+        while (await _timer.WaitForNextTickAsync())
+            StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _timer.Dispose();
+        await _ticks;
+    }
+}

@@ -69,7 +69,8 @@ internal static class CliApplication
         var started = false;
         try
         {
-            await using var runtime = await McpRuntime.StartAsync(configuration, cancellationToken);
+            await using var runtime = await McpRuntime.StartAsync(configuration, cancellationToken, runId: null,
+                static (runId, level, message) => Console.WriteLine($"{DateTimeOffset.Now:O} [{level}] {runId:D} {message}"));
             started = true;
             Console.WriteLine($"MCP {new Uri(runtime.Address, "/mcp")} | {configuration.AuthenticationMode} | {configuration.ProjectRoot}");
             if (runtime.Tunnel is { } tunnel)

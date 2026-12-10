@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using MiniMcp;
 using MiniMcp.Configuration;
+using MiniMcp.Tools;
 using MiniMcp.Web;
 using MiniMcp.Web.Components;
 
@@ -17,7 +18,8 @@ return await ManagementHost.RunAsync(args, McpRuntime.StartAsync);
 
 internal static class ManagementHost
 {
-    internal static async Task<int> RunAsync(string[] args, Func<RuntimeConfiguration, CancellationToken, Guid?, Task<McpRuntime>> startRuntime)
+    internal static async Task<int> RunAsync(string[] args,
+        Func<RuntimeConfiguration, CancellationToken, Guid?, ToolCallLogger, Task<McpRuntime>> startRuntime)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {

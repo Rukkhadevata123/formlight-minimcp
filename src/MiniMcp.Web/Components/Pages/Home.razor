@@ -10,6 +10,7 @@
     var stopped = snapshot.Status == RuntimeStatus.Stopped;
     var target = stopped ? _savedTarget : snapshot.Target;
     var recent = snapshot.Logs.Where(log => log.RunId == runId).TakeLast(5).ToArray();
+    var bashCalls = snapshot.BashActivity?.GetCalls();
 }
 
 <ConsoleShell State="@snapshot.Status.ToString()" StatusText="@snapshot.StatusText">
@@ -50,6 +51,11 @@
         <p class="account">执行账号 <code>@Environment.UserName</code> · <code>read_file</code> · <code>bash</code> · <code>apply_patch</code></p>
         <p class="muted">Bash 可访问此账号可用的文件、程序和网络。补丁恢复仅覆盖 apply_patch 写入的修改。</p>
     </section>
+
+    @if (bashCalls is { Count: > 0 })
+    {
+        <ActiveBashCalls @key="runId" Calls="bashCalls" />
+    }
 
     @if (snapshot.Status == RuntimeStatus.Running && !snapshot.PendingChanges.IsEmpty)
     {

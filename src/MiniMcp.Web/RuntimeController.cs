@@ -2,11 +2,12 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using MiniMcp.Configuration;
 using MiniMcp.Services.Processes;
+using MiniMcp.Tools;
 
 namespace MiniMcp.Web;
 
 internal sealed partial class RuntimeController(ConfigurationStore store, string? settingsPath, string workingDirectory,
-    IHostApplicationLifetime lifetime, Func<RuntimeConfiguration, CancellationToken, Guid?, Task<McpRuntime>> startRuntime)
+    IHostApplicationLifetime lifetime, Func<RuntimeConfiguration, CancellationToken, Guid?, ToolCallLogger, Task<McpRuntime>> startRuntime)
     : IAsyncDisposable
 {
     internal const int LogCapacity = 100;
@@ -58,7 +59,7 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
             var configuration = await store.ValidateDraftAsync(document, startup.Token);
             var target = RunTarget.From(configuration);
             Publish(_snapshot with { Target = target }, $"正在绑定 127.0.0.1:{configuration.Port}。");
-            var runtime = await startRuntime(configuration, startup.Token, runId);
+            var runtime = await startRuntime(configuration, startup.Token, runId, PublishToolCall);
             _resources = runtime;
             _activeDocument = document;
             lock (_updates)
@@ -66,13 +67,15 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
                 startup.Token.ThrowIfCancellationRequested();
                 if (runtime.Tunnel is { } tunnel)
                     tunnel.Changed += state => PublishTunnel(runId, state);
+                runtime.BashActivity.Changed += () => RefreshBashActivity(runId);
                 target = target with { Endpoint = new Uri(runtime.Address, "/mcp") };
                 var running = _snapshot with
                 {
                     Status = RuntimeStatus.Running,
                     Target = target,
                     StartedAt = DateTimeOffset.Now,
-                    Tunnel = runtime.Tunnel?.Snapshot
+                    Tunnel = runtime.Tunnel?.Snapshot,
+                    BashActivity = runtime.BashActivity
                 };
                 Publish(running, $"MCP 已启动，正在监听 {target.Endpoint}。");
                 if (runtime.Tunnel?.Snapshot is { State: TunnelState.Faulted } fault)
@@ -239,6 +242,24 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
     private void PublishFault(RuntimeStatus status, string reason)
     {
         Publish(_snapshot with { Status = status, Error = reason, Tunnel = null }, reason, LogLevel.Error);
+    }
+
+    private void RefreshBashActivity(Guid runId)
+    {
+        lock (_updates)
+        {
+            if (_snapshot.RunId == runId && _snapshot.BashActivity is not null)
+                Broadcast(_snapshot);
+        }
+    }
+
+    private void PublishToolCall(Guid runId, LogLevel level, string message)
+    {
+        lock (_updates)
+        {
+            if (_snapshot.RunId == runId)
+                Publish(_snapshot, message, level);
+        }
     }
 
     private void PublishTunnel(Guid runId, TunnelSnapshot tunnel)

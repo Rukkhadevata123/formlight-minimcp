@@ -27,12 +27,13 @@ public sealed class McpRuntime : IAsyncDisposable
     private bool _listenerStarted;
     private bool _hostDisposed;
 
-    private McpRuntime(WebApplication application, Uri address, ProjectWorkspace workspace, ManagedTunnel? tunnel)
+    private McpRuntime(WebApplication application, Uri address, ProjectWorkspace workspace, ManagedTunnel? tunnel, BashActivity bashActivity)
     {
         _application = application;
         Address = address;
         _workspace = workspace;
         Tunnel = tunnel;
+        BashActivity = bashActivity;
     }
 
     /// <summary>Local history access sharing the workspace and mutation lock with the running tools.</summary>
@@ -43,6 +44,9 @@ public sealed class McpRuntime : IAsyncDisposable
 
     /// <summary>The optional managed connector bound to this run.</summary>
     public ManagedTunnel? Tunnel { get; }
+
+    /// <summary>Live Bash calls for this listener.</summary>
+    public BashActivity BashActivity { get; }
 
     /// <summary>Starts a loopback listener at the configured port.</summary>
     /// <param name="configuration">The validated project and listener settings.</param>
@@ -55,8 +59,16 @@ public sealed class McpRuntime : IAsyncDisposable
         return StartAsync(configuration, configuration.Port, cancellationToken, runId);
     }
 
+    /// <summary>Starts a loopback listener that reports completed tool calls to the local host.</summary>
+    public static Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, CancellationToken cancellationToken,
+        Guid? runId, ToolCallLogger logToolCall)
+    {
+        return StartAsync(configuration, configuration.Port, cancellationToken, runId, logToolCall: logToolCall);
+    }
+
     internal static async Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, int port,
-        CancellationToken cancellationToken, Guid? runId = null, IDocumentRetriever? signingKeys = null)
+        CancellationToken cancellationToken, Guid? runId = null, IDocumentRetriever? signingKeys = null,
+        ToolCallLogger? logToolCall = null)
     {
         var workspace = new ProjectWorkspace(ProjectWorkspace.ValidateRoot(configuration.ProjectRoot),
             configuration.SettingsFile);
@@ -77,12 +89,14 @@ public sealed class McpRuntime : IAsyncDisposable
         builder.Services.AddSingleton<IHostLifetime>(new CallerControlledLifetime());
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(5));
         builder.Services.AddSingleton(workspace);
-        var store = new RecoveryStore(runId ?? Guid.CreateVersion7(), configuration);
+        var currentRunId = runId ?? Guid.CreateVersion7();
+        var store = new RecoveryStore(currentRunId, configuration);
         builder.Services.AddSingleton(services => new PatchService(workspace, store,
             services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         builder.Services.AddSingleton(services => new LocalRecoverySession(workspace, services.GetRequiredService<PatchService>(),
             store, services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
-        builder.Services.AddSingleton(services => new BashRunner(workspace, configuration.BashPath,
+        var bashActivity = new BashActivity();
+        builder.Services.AddSingleton(services => new BashRunner(workspace, configuration.BashPath, bashActivity,
             services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         var access = configuration.Access;
         if (access is not null)
@@ -95,13 +109,18 @@ public sealed class McpRuntime : IAsyncDisposable
             options.AllowEmptyHosts = false;
             options.IncludeFailureMessage = false;
         });
-        builder.Services.AddMcpServer()
+        var mcpServer = builder.Services.AddMcpServer()
             .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
             .WithTools<WorkspaceTools>();
+        if (logToolCall is not null)
+        {
+            mcpServer.WithRequestFilters(filters => filters.AddCallToolFilter(next =>
+                new ToolCallLogging(currentRunId, logToolCall, next).InvokeAsync));
+        }
 
         var application = builder.Build();
         var tunnel = configuration.Tunnel is { } settings ? new ManagedTunnel(settings, configuration.BashPath) : null;
-        var runtime = new McpRuntime(application, new Uri($"http://127.0.0.1:{port}"), workspace, tunnel);
+        var runtime = new McpRuntime(application, new Uri($"http://127.0.0.1:{port}"), workspace, tunnel, bashActivity);
         try
         {
             _ = runtime.Recovery;

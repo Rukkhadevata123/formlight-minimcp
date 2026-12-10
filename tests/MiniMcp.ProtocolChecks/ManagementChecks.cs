@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MiniMcp;
 using MiniMcp.Configuration;
+using MiniMcp.Tools;
 using MiniMcp.Web;
 using static Check;
 
@@ -13,10 +14,10 @@ internal static partial class ManagementChecks
     internal static Task<int> RunBrowserHostAsync(string[] args)
     {
         var first = true;
-        return ManagementHost.RunAsync(args, (configuration, token, runId) =>
+        return ManagementHost.RunAsync(args, (configuration, token, runId, logToolCall) =>
         {
             if (!first)
-                return McpRuntime.StartAsync(configuration, token, runId);
+                return McpRuntime.StartAsync(configuration, token, runId, logToolCall);
             first = false;
             return InterruptStartupAsync(configuration.Port);
         });
@@ -26,7 +27,7 @@ internal static partial class ManagementChecks
     {
         var calls = 0;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        async Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, CancellationToken startup, Guid? runId)
+        async Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, CancellationToken startup, Guid? runId, ToolCallLogger logToolCall)
         {
             switch (++calls)
             {

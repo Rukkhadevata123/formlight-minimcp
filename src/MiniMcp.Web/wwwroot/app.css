@@ -64,6 +64,8 @@ p { margin: .65rem 0; }
 .muted, .field-label, time, dt { color: var(--muted); }
 .field-label { margin: 1rem 0 .3rem; font-size: 13px; }
 .account { margin-top: 1rem; }
+.bash-call { padding-block: .55rem; border-top: 1px solid var(--border); }
+.bash-call pre { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: .75rem; background: var(--canvas); }
 .connection-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 1rem; }
 button, input, select { font: inherit; }
 button {

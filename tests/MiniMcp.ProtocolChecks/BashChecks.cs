@@ -1,11 +1,12 @@
 using System.Text.Json;
+using MiniMcp.Services.Processes;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using static Check;
 
 internal static class BashChecks
 {
-    internal static async Task RunAsync(McpClient client, string project, CancellationToken token)
+    internal static async Task RunAsync(McpClient client, string project, BashActivity activity, CancellationToken token)
     {
         var directory = Directory.CreateDirectory(Path.Combine(project, "子 目录"));
         await File.WriteAllTextAsync(Path.Combine(directory.FullName, "你好.txt"), "目标行\n", token);
@@ -44,10 +45,12 @@ internal static class BashChecks
         Assert(timeout.GetProperty("exitCode").ValueKind == JsonValueKind.Null, "Timeout has no exit code.");
         Assert(timeout.GetProperty("stdout").GetString() == "partial", "Timeout preserves partial output.");
         Assert(File.Exists(Path.Combine(project, "timeout.ready")), "The timeout exercised a live child.");
+        Assert(activity.GetCalls().Count == 0, "Completed, rejected and timed-out calls must leave the active list.");
 
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         var pending = CallAsync(ChildCommand("cancel") + "\nwait", ".", 30, cancel.Token);
         await WaitForMarkerAsync(project, "cancel", token);
+        Assert(activity.GetCalls() is [{ Running: true }], "The live child appears as executing before cancellation.");
         await cancel.CancelAsync();
         try
         {
@@ -56,6 +59,7 @@ internal static class BashChecks
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
         await Task.Delay(TimeSpan.FromSeconds(4), token);
+        Assert(activity.GetCalls().Count == 0, "Client cancellation removes the live command.");
         foreach (var scenario in new[] { "normal", "timeout", "cancel" })
         {
             Assert(File.Exists(Path.Combine(project, scenario + ".ready")), $"{scenario} started its background child.");
