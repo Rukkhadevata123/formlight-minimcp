@@ -24,15 +24,19 @@ public sealed class ManagedTunnel
 {
     private readonly ManagedTunnelSettings _settings;
     private readonly string _bash;
+    private readonly Guid _runId;
+    private readonly RuntimeLogWriter? _writeLog;
     private readonly SemaphoreSlim _commands = new(1, 1);
     private TunnelSnapshot _snapshot = new(TunnelState.Stopped);
     private Child? _child;
     private bool _closed;
 
-    internal ManagedTunnel(ManagedTunnelSettings settings, string bash)
+    internal ManagedTunnel(ManagedTunnelSettings settings, string bash, Guid runId, RuntimeLogWriter? writeLog)
     {
         _settings = settings;
         _bash = bash;
+        _runId = runId;
+        _writeLog = writeLog;
     }
 
     /// <summary>The most recent process state.</summary>
@@ -53,6 +57,7 @@ public sealed class ManagedTunnel
         token.ThrowIfCancellationRequested();
         var start = ProcessGroup.CreateShell(_bash, AppContext.BaseDirectory,
             """IFS= read -r ready || exit 125; exec "$@" </dev/null""");
+        start.Environment["TUNNEL_LOG_OUTPUT"] = "json";
         start.ArgumentList.Add("minimcp-tunnel");
         start.ArgumentList.Add(_settings.Executable.Replace(Path.DirectorySeparatorChar, '/'));
         foreach (var argument in new[] { "tunnel", "--no-autoupdate", "run", "--token-file", _settings.TokenFile })
@@ -71,7 +76,7 @@ public sealed class ManagedTunnel
             var process = Process.Start(start) ?? throw new IOException("Could not start the tunnel process.");
             var child = new Child(process);
             _child = child;
-            child.DrainOutput();
+            child.DrainOutput(_runId, _writeLog);
             if (OperatingSystem.IsWindows())
                 child.Job = ProcessGroup.AttachWindowsJob(process);
             // Release the fixed executable and arguments only after its process group is ready.
@@ -169,8 +174,6 @@ public sealed class ManagedTunnel
         Changed?.Invoke(snapshot);
     }
 
-    // cloudflared diagnostics can contain connection and credential details. Drain both pipes
-    // without copying raw output into the console, management history or protocol responses.
     private sealed class Child(Process process)
     {
         internal Process Process { get; } = process;
@@ -180,10 +183,17 @@ public sealed class ManagedTunnel
         internal SafeFileHandle? Job { get; set; }
         internal bool TerminationRequested { get; set; }
 
-        internal void DrainOutput()
+        internal void DrainOutput(Guid runId, RuntimeLogWriter? writeLog)
         {
-            Output = Process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
-            Error = Process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+            if (writeLog is null)
+            {
+                Output = Process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+                Error = Process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+                return;
+            }
+            var diagnostics = new TunnelDiagnostics(runId, writeLog);
+            Output = diagnostics.DrainAsync(Process.StandardOutput);
+            Error = diagnostics.DrainAsync(Process.StandardError);
         }
     }
 }

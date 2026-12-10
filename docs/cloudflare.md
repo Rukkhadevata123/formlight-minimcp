@@ -107,6 +107,10 @@ flowchart TD
 
 或启动浏览器管理页 `MiniMcp.Web`，在**概览**页启动服务。管理页支持**独立启停或重试受管隧道**，不会中断正在运行的本机 MCP 监听器；概览页中显示的公网地址会明确标注“待客户端验证”。
 
+受管模式下，在 CLI 终端或管理页的**运行日志**中查找 `cloudflared ·`，即可按本次 `RunId` 查看连接建立、断开、重试和转发失败的摘要。MiniMcp 从连接器的 JSON 输出读取级别，并显示可识别的故障原因，例如 DNS 解析失败、连接超时或源站拒绝连接。已识别的连接编号和协议也会显示。使用支持 JSON 日志的 cloudflared（2025.6.1 或更新版本）可获得上述详情。[Cloudflare 日志说明](https://developers.cloudflare.com/tunnel/observability/)
+
+每个连接器进程按 10 秒窗口合并相同摘要，每个级别最多记录 8 条。地址、请求头、凭据及其他原始输出不会写入 MiniMcp 的日志或导出文件。若需追查摘要以外的细节，可在 Cloudflare Dashboard 的 **Networking → Tunnels → 对应隧道 → Live logs** 查看实时日志。
+
 ## 7. 连接 ChatGPT 或其他 MCP 客户端并验证
 
 以 ChatGPT 网页版为例：

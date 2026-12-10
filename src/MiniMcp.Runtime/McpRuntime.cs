@@ -18,6 +18,9 @@ using ModelContextProtocol.AspNetCore;
 
 namespace MiniMcp;
 
+/// <summary>Receives a sanitized tool or connector diagnostic for one local run.</summary>
+public delegate void RuntimeLogWriter(Guid runId, LogLevel level, string message);
+
 /// <summary>Owns a running loopback MCP listener until its caller disposes it.</summary>
 public sealed class McpRuntime : IAsyncDisposable
 {
@@ -59,16 +62,16 @@ public sealed class McpRuntime : IAsyncDisposable
         return StartAsync(configuration, configuration.Port, cancellationToken, runId);
     }
 
-    /// <summary>Starts a loopback listener that reports completed tool calls to the local host.</summary>
+    /// <summary>Starts a loopback listener that reports tool and connector diagnostics to the local host.</summary>
     public static Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, CancellationToken cancellationToken,
-        Guid? runId, ToolCallLogger logToolCall)
+        Guid? runId, RuntimeLogWriter writeLog)
     {
-        return StartAsync(configuration, configuration.Port, cancellationToken, runId, logToolCall: logToolCall);
+        return StartAsync(configuration, configuration.Port, cancellationToken, runId, writeLog: writeLog);
     }
 
     internal static async Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, int port,
         CancellationToken cancellationToken, Guid? runId = null, IDocumentRetriever? signingKeys = null,
-        ToolCallLogger? logToolCall = null)
+        RuntimeLogWriter? writeLog = null)
     {
         var workspace = new ProjectWorkspace(ProjectWorkspace.ValidateRoot(configuration.ProjectRoot),
             configuration.SettingsFile);
@@ -112,14 +115,15 @@ public sealed class McpRuntime : IAsyncDisposable
         var mcpServer = builder.Services.AddMcpServer()
             .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
             .WithTools<WorkspaceTools>();
-        if (logToolCall is not null)
+        if (writeLog is not null)
         {
             mcpServer.WithRequestFilters(filters => filters.AddCallToolFilter(next =>
-                new ToolCallLogging(currentRunId, logToolCall, next).InvokeAsync));
+                new ToolCallLogging(currentRunId, writeLog, next).InvokeAsync));
         }
 
         var application = builder.Build();
-        var tunnel = configuration.Tunnel is { } settings ? new ManagedTunnel(settings, configuration.BashPath) : null;
+        var tunnel = configuration.Tunnel is { } settings
+            ? new ManagedTunnel(settings, configuration.BashPath, currentRunId, writeLog) : null;
         var runtime = new McpRuntime(application, new Uri($"http://127.0.0.1:{port}"), workspace, tunnel, bashActivity);
         try
         {

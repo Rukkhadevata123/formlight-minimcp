@@ -2,12 +2,11 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using MiniMcp.Configuration;
 using MiniMcp.Services.Processes;
-using MiniMcp.Tools;
 
 namespace MiniMcp.Web;
 
 internal sealed partial class RuntimeController(ConfigurationStore store, string? settingsPath, string workingDirectory,
-    IHostApplicationLifetime lifetime, Func<RuntimeConfiguration, CancellationToken, Guid?, ToolCallLogger, Task<McpRuntime>> startRuntime)
+    IHostApplicationLifetime lifetime, Func<RuntimeConfiguration, CancellationToken, Guid?, RuntimeLogWriter, Task<McpRuntime>> startRuntime)
     : IAsyncDisposable
 {
     internal const int LogCapacity = 100;
@@ -59,7 +58,7 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
             var configuration = await store.ValidateDraftAsync(document, startup.Token);
             var target = RunTarget.From(configuration);
             Publish(_snapshot with { Target = target }, $"正在绑定 127.0.0.1:{configuration.Port}。");
-            var runtime = await startRuntime(configuration, startup.Token, runId, PublishToolCall);
+            var runtime = await startRuntime(configuration, startup.Token, runId, PublishRuntimeLog);
             _resources = runtime;
             _activeDocument = document;
             lock (_updates)
@@ -253,7 +252,7 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
         }
     }
 
-    private void PublishToolCall(Guid runId, LogLevel level, string message)
+    private void PublishRuntimeLog(Guid runId, LogLevel level, string message)
     {
         lock (_updates)
         {

@@ -416,6 +416,12 @@ try {
     if ($ManagedTunnel) {
         $button = 'document.querySelector("section[aria-labelledby=tunnel-heading] button")'
         $null = Wait-Page $a "${button}?.textContent.trim() === '停止隧道'" 'running connector'
+        $null = Invoke-Cdp $b.Socket 'Page.navigate' @{url="$webUrl/logs?runId=$runId"}
+        $null = Wait-Page $b 'document.querySelector(".logs [data-level=Warning] strong")?.textContent === "警告" && document.querySelector(".logs").innerText.includes("连接被拒绝")' 'sanitized connector warning and error'
+        $export = Eval $b 'decodeURIComponent(document.querySelector("a[download]").href.split(",")[1])'
+        Assert-Check ($export.Contains("cloudflared · 已连接 Cloudflare 边缘节点") -and $export -notmatch 'private-|Bearer |connector-fixture.token') 'Connector log export lacks a registration or contains private input.'
+        $null = Invoke-Cdp $b.Socket 'Page.navigate' @{url=$webUrl}
+        $null = Wait-Page $b $runningId 'return from connector diagnostics'
         $null = Eval $a "$button.click()"
         $null = Wait-Page $b "${button}?.textContent.trim() === '启动隧道'" 'connector stopped in second tab'
         $null = Eval $b "$button.click()"

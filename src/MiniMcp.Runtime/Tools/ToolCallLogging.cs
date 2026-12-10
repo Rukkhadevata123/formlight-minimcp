@@ -5,10 +5,7 @@ using ModelContextProtocol.Server;
 
 namespace MiniMcp.Tools;
 
-/// <summary>Receives one local, content-free completion message for a tool invocation.</summary>
-public delegate void ToolCallLogger(Guid runId, LogLevel level, string message);
-
-internal sealed class ToolCallLogging(Guid runId, ToolCallLogger write,
+internal sealed class ToolCallLogging(Guid runId, RuntimeLogWriter write,
     McpRequestHandler<CallToolRequestParams, CallToolResult> next)
 {
     internal async ValueTask<CallToolResult> InvokeAsync(RequestContext<CallToolRequestParams> request, CancellationToken token)

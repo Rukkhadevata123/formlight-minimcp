@@ -26,7 +26,7 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter patch_f
 | `apply_patch` | SDK 补丁预演与提交、UTF-8 BOM / 行尾 / Linux 权限字节核对、移动与删除，以及恢复前文件或备份变化检测 |
 | `patch_faults` | 备份与安装中断、回滚、最终清单替换前后故障；恢复目录链接（junction / symlink）、槽位与字节配额保护 |
 | `access` | 本地签名的 Cloudflare Access JWT 断言、JWKS 公钥校验、错误凭据拒绝与管理路由隔离 |
-| `tunnel` | 受管隧道进程的独立启停、大输出、意外退出、手动重试及停服清理，验证隧道故障不影响本机 MCP 监听器 |
+| `tunnel` | 受管隧道进程的独立启停、大输出、意外退出、手动重试及停服清理，核对两条输出管道的诊断级别、去重、脱敏及运行 ID，验证隧道故障不影响本机 MCP 监听器 |
 | `management` | 管理宿主的启动取消、残留资源清理、过期 `RunId` 防误操作及 100 条日志缓存保留顺序 |
 | `settings_recovery` | 切换配置文件、按已显示修订重启生效、停服维护会话共享与外部修订失效处理 |
 
@@ -52,7 +52,7 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -SettingsRecovery
 | 场景参数 | 验证内容 |
 | --- | --- |
 | （默认） | 双标签页同步 `RunId`，关页后客户端仍可读文件，重开后保留日志，停服后管理页仍可用。核对三个工具导出摘要的结果及脱敏。两个并发 Bash 调用依次执行，验证排队、计时、按标签页展开命令，结束后移除 |
-| `-ManagedTunnel` | 使用本机替身进程验证双标签页下的受管隧道独立启停与故障重试，且 MCP 会话 `RunId` 保持不变 |
+| `-ManagedTunnel` | 双标签页验证受管隧道的独立启停与故障重试，按同一 `RunId` 查看警告和错误，检查导出日志保留连接摘要并省略原文 |
 | `-PortConflict` | 真实占用端口触发启动失败，经故障详情按 `RunId` 查看日志并返回概览重试恢复 |
 | `-CleanupFault` | 注入首次清理失败，验证“清理未完成”状态、按 `RunId` 排障及执行残留资源清理后再启动 |
 | `-SettingsRecovery` | 验证双标签页草稿修订冲突、离页保护、配置下载、重启应用新项目，以及 360px 窄屏下的完整反向 diff 阅读与显式确认恢复 |

@@ -8,7 +8,7 @@
                        checked="@(Selected?.Contains(log.Sequence) == true)" @onchange="() => Toggle.InvokeAsync(log.Sequence)" />
             }
             <time datetime="@log.At.ToString("O")" title="@log.At.ToString("g")">@log.At.ToString("HH:mm:ss")</time>
-            <strong>@(log.Level == LogLevel.Error ? "错误" : "信息")</strong>
+            <strong>@(log.Level switch { LogLevel.Error => "错误", LogLevel.Warning => "警告", _ => "信息" })</strong>
             <code title="@log.RunId">@log.RunId.ToString("N")[^8..]</code>
             <span>@log.Message</span>
         </li>

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -6,6 +7,7 @@ using System.Text.Json;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Extensions.Logging;
 using MiniMcp;
 using MiniMcp.Configuration;
 using MiniMcp.Security;
@@ -48,6 +50,7 @@ internal static class AccessChecks
         }
         if (managed)
         {
+            await CheckLogBurstAsync();
             await File.WriteAllTextAsync(marker, "offline-fixture", token);
             var executable = Path.Combine(AppContext.BaseDirectory, "MiniMcp.ProtocolChecks.exe");
             if (OperatingSystem.IsLinux())
@@ -69,7 +72,9 @@ internal static class AccessChecks
         var key = new RsaSecurityKey(rsa) { KeyId = "fixture" };
         var keys = new TestKeys(rsa.ExportParameters(false));
         var runId = Guid.CreateVersion7();
-        var runtime = await McpRuntime.StartAsync(configuration, 0, token, runId, keys);
+        var events = new ConcurrentQueue<(Guid Run, LogLevel Level, string Message)>();
+        var runtime = await McpRuntime.StartAsync(configuration, 0, token, runId, keys,
+            (run, level, message) => events.Enqueue((run, level, message)));
         int? lastPid = null;
         await using (runtime)
         {
@@ -116,7 +121,19 @@ internal static class AccessChecks
             Assert(keys.Requests > 0, "The origin validated against the configured team's public key set.");
         }
         if (lastPid is int pid)
+        {
             AssertExited(pid);
+            var connector = events.Where(e => e.Message.StartsWith("cloudflared · ", StringComparison.Ordinal)).ToArray();
+            Assert(connector.All(e => e.Run == runId && !e.Message.Contains("private", StringComparison.OrdinalIgnoreCase)),
+                "Connector logs stay within the run and omit raw text and fields.");
+            Assert(connector.Count(e => e is { Level: LogLevel.Information, Message: "cloudflared · 已连接 Cloudflare 边缘节点 · 连接 #0 · quic" }) == 3,
+                "Each child reports registration once even when stderr repeats it.");
+            Assert(connector.Count(e => e is { Level: LogLevel.Warning, Message: "cloudflared · 隧道连接已断开 · 连接超时" }) == 3,
+                "The connector's warning level survives stdout and unknown protocol values are omitted.");
+            Assert(connector.Count(e => e is { Level: LogLevel.Error, Message: "cloudflared · 请求转发失败 · 连接被拒绝" }) == 3,
+                "A useful failure category survives redaction.");
+            Assert(connector.Length == 9, "Debug, malformed and oversized records are omitted, including any valid-looking suffix.");
+        }
         if (!managed)
         {
             await using var unavailable = await McpRuntime.StartAsync(configuration, 0, token, signingKeys: new MissingKeys());
@@ -216,14 +233,36 @@ internal static class AccessChecks
         }
     }
 
+    private static async Task CheckLogBurstAsync()
+    {
+        var lines = Enumerable.Range(0, 20).Select(index =>
+            JsonSerializer.Serialize(new { level = "info", message = "Retrying connection in up to 1s", connIndex = index }));
+        var input = string.Join('\n', lines.Append("""{"level":"error","message":"\uD800"}""")
+            .Append("Provided Tunnel token is not valid."));
+        var messages = new List<(LogLevel Level, string Summary)>();
+        var diagnostics = new TunnelDiagnostics(Guid.NewGuid(), (_, level, summary) => messages.Add((level, summary)));
+        using var reader = new StringReader(input);
+        await diagnostics.DrainAsync(reader);
+        Assert(messages.Count == 9 && messages.Take(8).All(e => e.Level == LogLevel.Information && e.Summary.Contains("重试"))
+            && messages[^1] == (LogLevel.Error, "cloudflared · 隧道凭据无效"),
+            "A reconnect burst is bounded while a subsequent credential error is delivered at end of stream.");
+    }
+
     internal static async Task<int> RunConnectorFixtureAsync(string marker)
     {
         if (Path.GetFileName(marker) != TokenName || await File.ReadAllTextAsync(marker) != "offline-fixture")
             return 2;
-        if (Environment.GetEnvironmentVariable("TUNNEL_TOKEN") is not null)
+        if (Environment.GetEnvironmentVariable("TUNNEL_TOKEN") is not null || Environment.GetEnvironmentVariable("TUNNEL_LOG_OUTPUT") != "json")
             return 3;
-        await Console.Out.WriteLineAsync(new string('x', 131072));
+        const string registered = """{"level":"info","message":"Registered tunnel connection","connIndex":0,"protocol":"quic","ip":"private-address"}""";
+        await Console.Out.WriteLineAsync(new string('x', 131072) + registered);
         await Console.Error.WriteLineAsync(new string('y', 131072));
+        for (var i = 0; i < 16; i++)
+            await Console.Error.WriteLineAsync(registered);
+        await Console.Out.WriteLineAsync("""{"level":"warn","message":"Connection terminated","error":"i/o timeout: private-url","protocol":"private-protocol"}""");
+        await Console.Error.WriteLineAsync("""{"level":"error","message":"Request failed","error":"private-host: connection refused","Authorization":"Bearer private-token"}""");
+        await Console.Error.WriteLineAsync("""{"level":"debug","message":"private-request"}""");
+        await Console.Out.WriteLineAsync("{private-not-json");
         await File.WriteAllTextAsync(marker + ".pid.new", Environment.ProcessId.ToString());
         File.Move(marker + ".pid.new", marker + ".pid", overwrite: true);
         while (!File.Exists(marker + ".exit"))

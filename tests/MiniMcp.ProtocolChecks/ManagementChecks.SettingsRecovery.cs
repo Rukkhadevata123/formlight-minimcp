@@ -10,7 +10,7 @@ internal static partial class ManagementChecks
     {
         var directory = Path.GetDirectoryName(file)!;
         await using var controller = new RuntimeController(store, file, directory, new HostLifetime(token),
-            (config, ct, id, logToolCall) => McpRuntime.StartAsync(config, 0, ct, id, logToolCall: logToolCall));
+            (config, ct, id, writeLog) => McpRuntime.StartAsync(config, 0, ct, id, writeLog: writeLog));
         var original = await controller.OpenDraftAsync(file, token);
         var secondProject = fixture.CreateSubdirectory("project B").FullName;
         var otherFile = Path.Combine(directory, "another.json");
