@@ -1,0 +1,18 @@
+navigation = [
+    { text = "快速开始", link = "README.md" },
+    { text = "使用指南", link = "docs/usage.md" },
+    { text = "排错", link = "docs/troubleshooting.md" },
+    { text = "GitHub", link = "https://github.com/Rukkhadevata123/formlight-minimcp" },
+]
+
+[site]
+title = "MiniMcp 文档"
+description = "安装 MiniMcp，连接 MCP 客户端，在本机管理项目和恢复文件。"
+language = "zh-CN"
+
+[author]
+name = "MiniMcp"
+
+[license]
+name = "MIT"
+url = "https://github.com/Rukkhadevata123/formlight-minimcp/blob/main/LICENSE"

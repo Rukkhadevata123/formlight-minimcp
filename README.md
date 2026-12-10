@@ -121,6 +121,8 @@ dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 
 ## 文档导航
 
+可以在[文档站](https://yoimiyalove.top/formlight-minimcp/)按关键词搜索安装、配置和排错指南。
+
 - [配置说明](docs/configuration.md)：v2 `settings.json` 完整字段、平台默认路径、`local-mcp-token` 与依赖校验。
 - [使用指南](docs/usage.md)：CLI 与 Blazor 管理页日常操作、`read_file` / `bash` / `apply_patch` 工具参数及恢复流程。
 - [Cloudflare 远程接入](docs/cloudflare.md)：Access 应用、Managed OAuth、受管 Tunnel 与 ChatGPT 网页版连接步骤。
