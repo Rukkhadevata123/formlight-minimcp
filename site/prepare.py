@@ -9,75 +9,66 @@ from pathlib import Path
 # Folio-specific card and sharing metadata, keyed by repository-relative path.
 DOCUMENT_METADATA = {
     "README.md": {
-        "title": "MiniMcp 快速开始",
-        "description": "了解 MiniMcp 的三工具能力、快速准备 v2 配置与本机凭据，启动 Blazor 浏览器控制台或 CLI 连接 MCP 客户端。",
+        "title": "快速开始",
+        "description": "准备配置与本机凭据，启动服务，连接第一个 MCP 客户端。",
         "category": ["入门"],
         "tags": ["快速开始", "Blazor WebUI", "CLI"],
-        "star": True,
         "share_image": "docs/images/overview.png",
     },
     "docs/usage.md": {
         "title": "使用指南",
-        "description": "掌握 CLI 与 Blazor 管理页四页操作、实时 Bash 活动与工具调用日志摘要，以及 read_file、bash、apply_patch 完整参数参考。",
+        "description": "用命令行或浏览器管理服务，查看工具参数、调用日志与补丁记录。",
         "category": ["核心指南"],
         "tags": ["Blazor WebUI", "CLI", "MCP 工具", "补丁恢复"],
-        "star": True,
         "share_image": "docs/images/overview.png",
     },
     "docs/configuration.md": {
         "title": "配置说明",
-        "description": "查阅 v2 settings.json 全部字段、Windows 与 Linux 默认目录、local-mcp-token 凭据规则、路径隔离与 Bash 自动定位。",
+        "description": "查阅 settings.json 的字段、默认路径、认证方式和 Bash 设置。",
         "category": ["核心指南"],
         "tags": ["配置", "v2 Schema", "local-mcp-token"],
-        "star": True,
         "share_image": "docs/images/settings.png",
     },
     "docs/cloudflare.md": {
-        "title": "通过 Cloudflare 远程接入",
-        "description": "逐步配置 Cloudflare Zero Trust、Access 自托管应用、Managed OAuth 与受管 Tunnel，安全连接 ChatGPT 网页版等远程客户端。",
+        "title": "Cloudflare 远程接入",
+        "description": "用 Cloudflare Access、OAuth 和 Tunnel 连接 ChatGPT 等远程客户端。",
         "category": ["远程接入"],
         "tags": ["Cloudflare Access", "Managed OAuth", "Tunnel", "ChatGPT"],
-        "star": True,
         "share_image": "docs/images/overview.png",
     },
     "docs/security.md": {
         "title": "安全边界与恢复范围",
-        "description": "理解可信执行账号模型、Local 与 CloudflareAccess 认证校验、管理端隔离、日志脱敏边界及补丁恢复上限。",
+        "description": "了解客户端的执行权限、管理端隔离，以及哪些修改可以恢复。",
         "category": ["核心指南"],
         "tags": ["安全边界", "认证", "补丁恢复"],
-        "star": False,
         "share_image": "docs/images/recovery.png",
     },
     "docs/windows.md": {
         "title": "Windows 运行",
-        "description": "在 Windows x64 安装 ASP.NET Core Runtime 11 与 Git for Windows，部署发布包，配置登录后启动的计划任务并运行验收。",
+        "description": "安装 .NET 运行时和 Git Bash，设置登录后自动启动。",
         "category": ["平台部署"],
         "tags": ["Windows", "发布包", "部署"],
-        "star": False,
         "share_image": "docs/images/overview.png",
     },
     "docs/linux.md": {
         "title": "Linux 运行与 systemd",
-        "description": "在 Linux x64 准备 setsid 与 Bash 依赖，配置 XDG 目录与 chmod 600 凭据，通过 systemd 用户服务长期托管 MiniMcp。",
+        "description": "准备 Bash 和 setsid，用 systemd 用户服务托管 MiniMcp。",
         "category": ["平台部署"],
         "tags": ["Linux", "systemd", "发布包", "部署"],
-        "star": False,
         "share_image": "docs/images/overview.png",
     },
     "docs/troubleshooting.md": {
         "title": "排错指南",
-        "description": "按症状定位配置校验失败、端口占用与残留资源清理、401/403 认证拒绝、Cloudflare 网关异常及补丁恢复冲突。",
+        "description": "从端口占用、认证失败、隧道异常或补丁冲突入手定位问题。",
         "category": ["排错与测试"],
         "tags": ["排错", "日志", "Cloudflare Access", "补丁恢复"],
-        "star": False,
         "share_image": "docs/images/logs.png",
     },
     "tests/README.md": {
         "title": "测试清单",
-        "description": "复现全部九组协议与运行时检查、Recommended 静态分析、代码风格校验及五个 Windows Chrome 浏览器验收场景。",
+        "description": "复现协议、运行时和浏览器测试，检查代码风格与静态分析结果。",
         "category": ["排错与测试"],
         "tags": ["测试", "浏览器验收", "CLI"],
-        "star": False,
         "share_image": "docs/images/overview.png",
     },
 }
@@ -93,8 +84,6 @@ def format_frontmatter(meta):
     if meta.get("tags"):
         items = ", ".join(json.dumps(item, ensure_ascii=False) for item in meta["tags"])
         lines.append(f"tags = [{items}]")
-    if meta.get("star"):
-        lines.append("star = true")
     if meta.get("share_image"):
         lines.append(f"share_image = {json.dumps(meta['share_image'], ensure_ascii=False)}")
     lines.append("+++")
@@ -141,7 +130,7 @@ def prepare(site):
     static = site / "static"
 
     site.mkdir(parents=True)
-    for name in ("folio.toml", "theme.toml"):
+    for name in ("folio.toml", "theme.toml", "theme.schema.json"):
         shutil.copyfile(config / name, site / name)
 
     site_static = config / "static"

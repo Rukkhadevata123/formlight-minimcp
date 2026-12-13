@@ -1,4 +1,215 @@
-/* MiniMcp Docs refinements layered cleanly over Formlight Folio's default theme */
+/* Match the console's neutral surfaces without changing Folio's print styles. */
+@media screen {
+    :root {
+        --line: light-dark(#dce3ec, #2b384b);
+        --tint: light-dark(#edf4ff, #162945);
+        --ctrl-h: 36px;
+    }
+
+    body {
+        background: var(--md-surface-lowest);
+    }
+
+    .site-header {
+        top: 0;
+        background: color-mix(in srgb, var(--md-surface-lowest) 95%, transparent);
+        border-bottom: 1px solid var(--line);
+        backdrop-filter: blur(14px);
+    }
+
+    .layout-docs .header-inner {
+        min-height: 64px;
+        padding-inline: 0;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        background: none;
+        border: none;
+        box-shadow: none;
+        backdrop-filter: none;
+    }
+
+    .brand {
+        font: 700 1.2rem "Segoe UI", system-ui, sans-serif;
+        letter-spacing: -.035em;
+        padding: 0;
+    }
+
+    .brand img, .site-navigation a, .icon-circle, .search-trigger, .tonal-btn,
+    .layout-docs .mobile-navigation > summary {
+        border-radius: var(--shape-sm);
+        box-shadow: none;
+    }
+
+    .site-navigation a {
+        padding-inline: clamp(.48rem, 1.05vw, 1rem);
+    }
+
+    .site-navigation a[href^="https://"]::after {
+        content: "↗" / "";
+        margin-left: .3em;
+    }
+
+    .search-trigger, .icon-circle {
+        background: var(--md-surface-low);
+        border-color: var(--line);
+    }
+
+    .search-trigger .kbd {
+        border-radius: 4px;
+    }
+
+    .site-sidebar, .article-surface {
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .site-sidebar {
+        padding: .4rem 1rem 0 0;
+    }
+
+    .site-sidebar h2, .sidebar-navigation:has(.sidebar-shortcuts) .sidebar-category {
+        display: none;
+    }
+
+    .sidebar-shortcuts {
+        display: grid;
+        gap: .23rem;
+        border: none;
+        padding: 0;
+        margin: 0;
+    }
+
+    .sidebar-shortcuts a {
+        padding-block: .6rem;
+    }
+
+    .sidebar-shortcuts a[href^="https://"] {
+        margin-top: .75rem;
+        color: var(--md-primary);
+    }
+
+    .sidebar-navigation a[aria-current="page"],
+    .site-navigation a[aria-current="page"], [data-toc] a[aria-current="location"] {
+        color: var(--md-primary);
+        background: var(--tint);
+    }
+
+    .page-toc {
+        padding-top: .4rem;
+    }
+
+    [data-toc] a {
+        border-radius: var(--shape-sm);
+    }
+
+    .article-surface {
+        padding: .4rem 0 1rem;
+    }
+
+    .article-header {
+        padding-bottom: 1rem;
+        margin-bottom: 1.25rem;
+        border-color: var(--line);
+    }
+
+    .article-lead {
+        margin-bottom: 0;
+    }
+
+    /* Categories and tags remain accessible from the documentation index. */
+    .article-tags, .article-meta-bar {
+        display: none;
+    }
+
+    :not(pre) > code {
+        background: var(--md-surface-low);
+        color: var(--md-on-surface);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: .06em .3em;
+    }
+
+    .site-footer {
+        border-top: 1px solid var(--line);
+    }
+}
+
+@media screen and (width >= 960px) {
+    .article-grid:not(.without-toc) {
+        --toc-track: 210px;
+        --layout-gap: clamp(1.5rem, 3vw, 3rem);
+    }
+}
+
+@media screen and (width >= 1120px) {
+    .search-trigger-text {
+        display: inline;
+        margin-right: 2.5rem;
+    }
+
+    .article-grid:not(.without-sidebar) {
+        --sidebar-track: 200px;
+    }
+
+    .site-sidebar {
+        border-right: 1px solid var(--line);
+    }
+}
+
+@media screen and (width < 1120px) {
+    .mobile-sidebar:not([open]) {
+        float: left;
+        margin-bottom: 0;
+    }
+
+    .mobile-sidebar > summary {
+        min-height: 36px;
+        border-radius: var(--shape-sm);
+    }
+
+    .article-tools {
+        justify-content: flex-end;
+    }
+
+    .breadcrumb {
+        display: none;
+    }
+}
+
+@media screen and (width < 960px) {
+    .mobile-toc {
+        /* Folio reserves 16px around its floating header. Ours is flush. */
+        top: calc(var(--header-height) - 16px);
+        margin-inline: calc(-1 * var(--gutter));
+        border-inline: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .mobile-toc summary {
+        padding-inline: var(--gutter);
+    }
+}
+
+@media screen and (width < 660px) {
+    :root { --gutter: 1.1rem; }
+
+    .back-to-top {
+        width: 42px;
+        height: 42px;
+        right: .75rem;
+        bottom: .75rem;
+    }
+}
+
+@media screen and (width < 370px) {
+    .layout-docs .brand img + span {
+        position: static;
+        clip-path: none;
+        width: auto;
+        height: auto;
+    }
+}
 
 /* Frame WebUI screenshots cleanly against both light and dark surfaces */
 .article-body img {
@@ -15,12 +226,11 @@
     border-radius: var(--shape-sm);
 }
 
-/* Slight breathing room for dense technical tables */
-.article-body table {
-    font-size: 0.94rem;
+/* Keep short identifiers intact. Folio scrolls wider tables locally. */
+.article-body :is(td, th) code {
+    overflow-wrap: normal;
 }
 
-.article-body td code,
-.article-body th code {
-    white-space: nowrap;
+.article-body td:last-child:not(:first-child) {
+    min-width: 13rem;
 }

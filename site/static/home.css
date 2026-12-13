@@ -1,0 +1,328 @@
+@media screen {
+    [data-folio-page="home"] .header-rail, .home-content {
+        --content-max: 1180px;
+    }
+
+    .home-content {
+        padding-top: 0;
+    }
+
+    .layout-docs .hero-tonal {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+        align-items: center;
+        color: var(--md-on-surface);
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0;
+        margin-bottom: 2rem;
+        padding: clamp(2rem, 4vw, 3.8rem) 0;
+        background: none;
+    }
+
+    .layout-docs .hero-tonal::after {
+        inset: 0 0 0 37%;
+        height: auto;
+        background:
+            radial-gradient(circle, color-mix(in srgb, var(--md-primary) 22%, transparent) 1px, transparent 1.25px) center / 18px 18px,
+            radial-gradient(ellipse, color-mix(in srgb, var(--md-primary) 9%, transparent), transparent 70%);
+        mask-image: radial-gradient(ellipse, black 13%, transparent 71%);
+    }
+
+    /* Before enhancement, let the native hero render the same illustration. */
+    .hero-content:has(.hero-emblem) {
+        display: contents;
+    }
+
+    .hero-content > .hero-emblem {
+        grid-area: 1 / 2 / 3 / 3;
+    }
+
+    .hero-content > .hero-cta {
+        justify-self: start;
+        align-self: start;
+        margin-top: 1rem;
+        gap: .55rem;
+        border-radius: var(--shape-sm);
+    }
+
+    .layout-docs .hero-content {
+        align-items: start;
+        gap: 1rem;
+    }
+
+    .profile-desc {
+        color: var(--md-primary);
+        background: none;
+        font-size: .86rem;
+        padding: 0;
+        margin: 0;
+        white-space: pre-wrap;
+    }
+
+    .layout-docs .hero h1 {
+        margin: 0 0 1rem;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        font-size: clamp(3.4rem, 6vw, 5.25rem);
+        letter-spacing: -.06em;
+        line-height: 1.05;
+        font-weight: 750;
+    }
+
+    .layout-docs .hero-desc {
+        color: var(--md-on-surface-variant);
+        font-size: clamp(1rem, 1.35vw, 1.15rem);
+        opacity: 1;
+        text-wrap: pretty;
+    }
+
+    .start-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .7rem;
+        margin-top: .85rem;
+    }
+
+    .start-links a {
+        display: inline-flex;
+        align-items: center;
+        gap: .55rem;
+        min-height: 44px;
+        padding: .4rem 1.1rem;
+        border-radius: var(--shape-sm);
+        border: 1px solid var(--line);
+        background: var(--md-surface-lowest);
+        color: var(--md-on-surface);
+        font-size: .92rem;
+        font-weight: 600;
+        text-decoration: none;
+        box-shadow: var(--elev-1);
+    }
+
+    .start-links a:hover {
+        background: var(--md-surface-low);
+    }
+
+    .hero-cta::after {
+        content: "→" / "";
+        font: 1.1rem var(--font-mono);
+    }
+
+    .guide-icon {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        width: 1.15rem;
+        height: 1.15rem;
+    }
+
+    /* Keep links anchored to the 560 × 320 diagram as it scales. */
+    .tool-map, .hero-content > .hero-emblem {
+        width: 100%;
+        max-width: 580px;
+        justify-self: end;
+    }
+
+    .tool-map {
+        position: relative;
+        container-type: inline-size;
+    }
+
+    .hero.hero-tonal .hero-emblem {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 560 / 320;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .tool-map a {
+        position: absolute;
+        translate: -50% -50%;
+        display: flex;
+        align-items: center;
+        gap: .6em;
+        border: 1px solid color-mix(in srgb, var(--md-primary) 23%, var(--md-surface-lowest));
+        border-radius: .66em;
+        padding: .58em .9em;
+        background: var(--md-surface-lowest);
+        box-shadow: 0 4px 12px #17499514, 0 1px 2px #1a417812;
+        font: 600 clamp(.73rem, 2.85cqw, 1rem)/1.45 var(--font-mono);
+        color: var(--md-on-surface);
+        text-decoration: none;
+        white-space: nowrap;
+    }
+
+    .tool-map a::before {
+        content: "";
+        width: .55em;
+        height: .55em;
+        border-radius: 50%;
+        background: var(--signal);
+        box-shadow: 0 0 0 .22em color-mix(in srgb, var(--signal) 14%, transparent);
+    }
+
+    .tool-map a[href$="#read-file"] { left: 16%; top: 22%; --signal: #3487ff; }
+    .tool-map a[href$="#bash"] { left: 85%; top: 24%; --signal: #12b58b; }
+    .tool-map a[href$="#apply-patch"] { left: 82%; top: 83%; --signal: #9069fb; }
+
+    .tool-map a:is(:hover, :focus-visible) {
+        color: var(--md-primary);
+        border-color: var(--md-primary);
+        box-shadow: var(--elev-2);
+    }
+
+    .home-content .home-grid {
+        display: block;
+    }
+
+    .home-sidebar {
+        position: static;
+        margin-top: 2rem;
+    }
+
+    .home-sidebar:not(:has(.profile)), .home-sidebar .side-panel,
+    .section-heading a[href$="/archives.html"],
+    .home-feed :is(.post-card-top, .meta) {
+        display: none;
+    }
+
+    .section-heading h2 {
+        font-size: 1.38rem;
+        letter-spacing: -.025em;
+    }
+
+    .section-heading .browse-links a {
+        border: none;
+        background: none;
+        padding: 0 .55rem;
+    }
+
+    .section-heading .browse-links a:hover {
+        color: var(--md-primary);
+        text-decoration: underline;
+    }
+
+    .home-feed .article-list {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+    }
+
+    .home-feed .post-card {
+        padding: clamp(1.1rem, 2vw, 1.5rem);
+        border-color: var(--line);
+        box-shadow: none;
+    }
+
+    .home-feed .post-card:last-child:nth-child(odd) {
+        grid-column: auto;
+    }
+
+    .home-feed .post-card h3 {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        font-size: 1.08rem;
+    }
+
+    .home-feed .guide-icon {
+        color: var(--md-primary);
+        width: 2.2rem;
+        height: 2.2rem;
+        padding: .45rem;
+        background: var(--tint);
+        border-radius: .55rem;
+    }
+
+    .home-feed h3::after {
+        content: "→" / "";
+        margin-left: auto;
+        color: var(--md-outline);
+        font: 1rem var(--font-mono);
+    }
+
+    .home-feed .post-card:is(:hover, :focus-within) {
+        transform: none;
+        border-color: var(--md-primary);
+        box-shadow: var(--elev-1);
+    }
+
+    .home-feed .post-card:is(:hover, :focus-within) :is(h3 a, h3::after) {
+        color: var(--md-primary);
+    }
+
+    .home-feed .article-description {
+        margin-top: .85rem;
+        text-wrap: pretty;
+    }
+}
+
+@media screen and (width < 1000px) {
+    .home-feed .article-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media screen and (width <= 760px) {
+    .layout-docs .hero-tonal {
+        grid-template-columns: minmax(0, 1fr);
+        padding-bottom: 1rem;
+        margin-bottom: 1.35rem;
+    }
+
+    .layout-docs .hero-tonal::after {
+        inset: 45% 0 0;
+    }
+
+    .layout-docs .hero-content {
+        text-align: center;
+        align-items: center;
+        gap: .8rem;
+    }
+
+    .layout-docs .hero-desc {
+        text-wrap: balance;
+    }
+
+    .start-links {
+        justify-content: center;
+        margin-top: .4rem;
+    }
+
+    .hero-content > .hero-cta {
+        justify-self: center;
+    }
+
+    .hero-content > .hero-emblem {
+        grid-area: 3 / 1;
+    }
+
+    .tool-map, .hero-content > .hero-emblem {
+        justify-self: center;
+        max-width: 415px;
+        margin-top: .7rem;
+    }
+}
+
+@media screen and (width < 660px) {
+    .home-feed .article-list {
+        grid-template-columns: minmax(0, 1fr);
+        gap: .75rem;
+    }
+}
+
+@media screen and (width < 400px) {
+    .layout-docs .hero-desc { font-size: .96rem; }
+    .tool-map a {
+        padding: .63em .55em;
+        min-height: 36px;
+    }
+    .tool-map a[href$="#read-file"] { left: 19%; }
+    .tool-map a[href$="#apply-patch"] { left: 78%; top: 87%; }
+    .start-links a { padding-inline: .8rem; }
+    .section-heading h2 { font-size: 1.13rem; }
+}

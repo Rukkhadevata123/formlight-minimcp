@@ -1,16 +1,45 @@
-footer = "MiniMcp 官方文档 · 本机 MCP 服务与 Blazor 控制台"
+#:schema ./theme.schema.json
+
+footer = "MiniMcp 文档 · MIT License"
 
 sidebar = [
     { text = "快速开始", link = "README.md" },
     { text = "使用指南", link = "docs/usage.md" },
     { text = "配置说明", link = "docs/configuration.md" },
-    { text = "通过 Cloudflare 远程接入", link = "docs/cloudflare.md" },
-    { text = "安全边界与恢复范围", link = "docs/security.md" },
     { text = "Windows 运行", link = "docs/windows.md" },
     { text = "Linux 运行与 systemd", link = "docs/linux.md" },
+    { text = "Cloudflare 远程接入", link = "docs/cloudflare.md" },
+    { text = "安全边界与恢复范围", link = "docs/security.md" },
     { text = "排错指南", link = "docs/troubleshooting.md" },
     { text = "测试清单", link = "tests/README.md" },
+    { text = "下载稳定版", link = "https://github.com/Rukkhadevata123/formlight-minimcp/releases/latest" },
 ]
+
+[layout]
+preset = "docs"
+max_width = 1280
+
+[appearance]
+default_palette = "console"
+show_palette_picker = false
+
+[[palette]]
+id = "console"
+name = "控制台蓝"
+hue = 259
+chroma = 0.19
+tertiary_hue = 68
+
+[shape]
+small = 7
+medium = 10
+large = 12
+extra_large = 16
+
+[features]
+related_articles = false
+previous_next = false
+reading_time = false
 
 [brand]
 text = "MiniMcp"
@@ -18,21 +47,24 @@ image = "avatar.svg"
 
 [hero]
 title = "MiniMcp"
-description = "使用 CLI 或 Blazor 管理页启动本机 MCP 服务。受信任的客户端可读取文件、运行 Bash 和应用补丁。补丁修改可在管理页预览并恢复。"
-image = "favicon.svg"
-full_screen = false
+description = """把本机项目接入 MCP 客户端。
+用浏览器查看调用，预览或恢复补丁。"""
+image = "tools.svg"
+button = { text = "快速开始", link = "README.md" }
 
-[hero.background]
-mode = "none"
+[feed]
+title = "文档导航"
 
 [profile]
-name = "MiniMcp"
-avatar = "avatar.svg"
-description = "跨平台本机 MCP 服务 · .NET 11 / Blazor"
-bio = "支持 Windows 与 Linux，内置独立浏览器管理页、受管 Cloudflare Tunnel 接入，以及先备份后写入的补丁恢复机制。"
+name = "工具参数"
+description = "Windows / Linux  ·  .NET 11"
 links = [
-    { text = "快速开始", link = "README.md" },
-    { text = "Cloudflare 接入", link = "docs/cloudflare.md" },
-    { text = "GitHub 仓库", link = "https://github.com/Rukkhadevata123/formlight-minimcp" },
-    { text = "最新稳定版", link = "https://github.com/Rukkhadevata123/formlight-minimcp/releases/latest" },
+    { text = "read_file", link = "docs/usage.md#read-file" },
+    { text = "bash", link = "docs/usage.md#bash" },
+    { text = "apply_patch", link = "docs/usage.md#apply-patch" },
+    { text = "下载稳定版", link = "https://github.com/Rukkhadevata123/formlight-minimcp/releases/latest" },
 ]
+
+[assets]
+stylesheets = ["home.css"]
+scripts = ["home.js"]

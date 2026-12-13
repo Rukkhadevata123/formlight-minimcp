@@ -28,7 +28,7 @@ on:
         type: string
 
 env:
-  FOLIO_DEFAULT_VERSION: '1.0.1'
+  FOLIO_DEFAULT_VERSION: '2.0.0'
 
 permissions:
   contents: read
@@ -88,6 +88,12 @@ jobs:
 
           cd "$site/public"
           test -s index.html
+          test -s tools.svg
+          # Folio 2.0.0 resolves the document path but does not check fragments.
+          for anchor in read-file bash apply-patch; do
+            grep -Fq "href=\"./docs/usage.html#$anchor\"" index.html
+            grep -Fq "id=\"$anchor\"" docs/usage.html
+          done
           grep -Fq "rel=\"canonical\" href=\"${base}docs/usage.html\"" docs/usage.html
           path=$(python3 -c 'import sys; from urllib.parse import urlsplit; print(urlsplit(sys.argv[1]).path)' "$base")
           grep -Fq "href=\"${path}index.html\"" 404.html

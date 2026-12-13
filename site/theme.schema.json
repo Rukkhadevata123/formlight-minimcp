@@ -1,0 +1,465 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "animation": {
+      "additionalProperties": false,
+      "properties": {
+        "duration": {
+          "default": 180,
+          "description": "统一的动效时长，省略时沿用各组件的时长。基础值 180，取值 0–2000，单位 ms，CSS 变量 --duration",
+          "maximum": 2000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": true,
+          "description": "启用内置动效，仍尊重系统的减少动态效果设置。基础值 true，取值 true / false",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "appearance": {
+      "additionalProperties": false,
+      "properties": {
+        "default_palette": {
+          "default": "atri",
+          "description": "默认配色 ID。基础值 \"atri\"，取值 英文字母开头的 ID",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+          "type": "string"
+        },
+        "mode": {
+          "default": "system",
+          "description": "没有访客偏好时的明暗模式。基础值 \"system\"，取值 system / light / dark",
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ],
+          "type": "string"
+        },
+        "show_palette_picker": {
+          "default": true,
+          "description": "允许访客选择并恢复主题色。基础值 true，取值 true / false",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "assets": {
+      "additionalProperties": false,
+      "properties": {
+        "scripts": {
+          "items": {
+            "description": "相对于 static/ 的可信 .js 路径",
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stylesheets": {
+          "items": {
+            "description": "相对于 static/ 的 .css 路径",
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "brand": {
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "description": "顶栏图标",
+          "type": "string"
+        },
+        "text": {
+          "description": "顶栏站名",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "features": {
+      "additionalProperties": false,
+      "properties": {
+        "back_to_top": {
+          "default": true,
+          "description": "显示回到顶部按钮。基础值 true，取值 true / false",
+          "type": "boolean"
+        },
+        "previous_next": {
+          "default": true,
+          "description": "在文章末尾显示上一篇和下一篇链接。基础值 true，取值 true / false",
+          "type": "boolean"
+        },
+        "reading_progress": {
+          "default": true,
+          "description": "显示阅读进度条。基础值 true，取值 true / false",
+          "type": "boolean"
+        },
+        "reading_time": {
+          "default": true,
+          "description": "在文章和卡片上显示预计阅读时间。基础值 true，取值 true / false",
+          "type": "boolean"
+        },
+        "related_articles": {
+          "default": true,
+          "description": "推荐相关文章。基础值 true，取值 true / false",
+          "type": "boolean"
+        },
+        "search": {
+          "default": true,
+          "description": "显示站内搜索并发布搜索索引。基础值 true，取值 true / false",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "feed": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "description": "首页列表标题，默认为「最新文章」",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "footer": {
+      "description": "页脚文字",
+      "type": "string"
+    },
+    "hero": {
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "description": "图片路径或 HTTP(S) 地址，image 模式下必填",
+              "type": "string"
+            },
+            "mode": {
+              "default": "none",
+              "description": "使用主题色、自选图片或必应每日背景",
+              "enum": [
+                "none",
+                "image",
+                "bing"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "button": {
+          "additionalProperties": false,
+          "properties": {
+            "link": {
+              "description": "站内路径或 HTTP(S) 地址",
+              "minLength": 1,
+              "type": "string"
+            },
+            "text": {
+              "description": "按钮文字",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "description": {
+          "description": "首页横幅说明",
+          "type": "string"
+        },
+        "full_screen": {
+          "default": false,
+          "description": "使用全屏横幅",
+          "type": "boolean"
+        },
+        "image": {
+          "description": "横幅配图",
+          "type": "string"
+        },
+        "title": {
+          "description": "首页横幅标题",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "layout": {
+      "additionalProperties": false,
+      "properties": {
+        "article_list": {
+          "default": "list",
+          "description": "首页和标签页的文章排布，文档布局省略时使用双列卡片。基础值 \"list\"，取值 list / grid / compact / cards",
+          "enum": [
+            "list",
+            "grid",
+            "compact",
+            "cards"
+          ],
+          "type": "string"
+        },
+        "density": {
+          "default": "normal",
+          "description": "列表和面板的间距。基础值 \"normal\"，取值 compact / normal / comfortable",
+          "enum": [
+            "compact",
+            "normal",
+            "comfortable"
+          ],
+          "type": "string"
+        },
+        "header": {
+          "default": "sticky",
+          "description": "顶栏固定在视口、吸顶或随页面滚动。基础值 \"sticky\"，取值 fixed / sticky / static",
+          "enum": [
+            "fixed",
+            "sticky",
+            "static"
+          ],
+          "type": "string"
+        },
+        "max_width": {
+          "default": 1380,
+          "description": "内容区最大宽度。基础值 1380，取值 800–2400，单位 px，CSS 变量 --content-max",
+          "maximum": 2400,
+          "minimum": 800,
+          "type": "integer"
+        },
+        "preset": {
+          "default": "blog",
+          "description": "选择内置的预编译布局，显式指定的布局参数优先。基础值 \"blog\"，取值 blog / docs / minimal",
+          "enum": [
+            "blog",
+            "docs",
+            "minimal"
+          ],
+          "type": "string"
+        },
+        "sidebar": {
+          "default": "left",
+          "description": "资料栏和文章侧栏的位置，省略时由页面和预设决定。基础值 \"left\"，取值 left / right / hidden",
+          "enum": [
+            "left",
+            "right",
+            "hidden"
+          ],
+          "type": "string"
+        },
+        "toc": {
+          "default": "right",
+          "description": "文章目录的位置，极简布局默认隐藏。基础值 \"right\"，取值 left / right / hidden",
+          "enum": [
+            "left",
+            "right",
+            "hidden"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "palette": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "chroma": {
+            "description": "浅色主色的色度",
+            "maximum": 0.4,
+            "minimum": 0,
+            "type": "number"
+          },
+          "hue": {
+            "description": "色相角度",
+            "maximum": 360,
+            "minimum": 0,
+            "type": "number"
+          },
+          "id": {
+            "description": "同一文件内唯一的配色 ID",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+            "type": "string"
+          },
+          "name": {
+            "description": "配色菜单中的名称",
+            "minLength": 1,
+            "type": "string"
+          },
+          "tertiary_hue": {
+            "description": "色相角度",
+            "maximum": 360,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hue",
+          "chroma",
+          "tertiary_hue"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "profile": {
+      "additionalProperties": false,
+      "properties": {
+        "avatar": {
+          "description": "头像",
+          "type": "string"
+        },
+        "bio": {
+          "description": "详细介绍",
+          "type": "string"
+        },
+        "description": {
+          "description": "简短介绍",
+          "type": "string"
+        },
+        "links": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "link": {
+                "description": "站内路径或 HTTP(S) 地址",
+                "minLength": 1,
+                "type": "string"
+              },
+              "text": {
+                "description": "链接文字",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "link"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "资料卡名称，合并后必填",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "shape": {
+      "additionalProperties": false,
+      "properties": {
+        "extra_large": {
+          "default": 28,
+          "description": "首页横幅的圆角。基础值 28，取值 0–100，单位 px，CSS 变量 --shape-xl",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "extra_small": {
+          "default": 8,
+          "description": "图片和图表的小圆角。基础值 8，取值 0–100，单位 px，CSS 变量 --shape-xs",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "large": {
+          "default": 24,
+          "description": "文章卡片和归档面板的圆角。基础值 24，取值 0–100，单位 px，CSS 变量 --shape-lg",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "medium": {
+          "default": 16,
+          "description": "正文提示框等容器的圆角。基础值 16，取值 0–100，单位 px，CSS 变量 --shape-md",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "small": {
+          "default": 12,
+          "description": "导航项等小组件的圆角。基础值 12，取值 0–100，单位 px，CSS 变量 --shape-sm",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "sidebar": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "link": {
+            "description": "站内路径或 HTTP(S) 地址",
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "description": "链接文字",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "link"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "typography": {
+      "additionalProperties": false,
+      "properties": {
+        "body_font": {
+          "description": "正文首选字体。基础值 内置字体栈，取值 单个字体族名，CSS 变量 --font-body",
+          "minLength": 1,
+          "pattern": "^[^,;{}()<>\\u0000-\\u001f\\u007f]+$",
+          "type": "string"
+        },
+        "code_font": {
+          "description": "等宽文本首选字体，内置回退优先使用 GoogleSansCode。基础值 内置字体栈，取值 单个字体族名，CSS 变量 --font-mono",
+          "minLength": 1,
+          "pattern": "^[^,;{}()<>\\u0000-\\u001f\\u007f]+$",
+          "type": "string"
+        },
+        "font_size": {
+          "default": 16,
+          "description": "基础字号，省略时尊重浏览器设置。基础值 16，取值 12–24，单位 px，CSS 变量 --font-size",
+          "maximum": 24,
+          "minimum": 12,
+          "type": "integer"
+        },
+        "heading_font": {
+          "description": "标题首选字体，省略时跟随正文。基础值 内置字体栈，取值 单个字体族名，CSS 变量 --font-heading",
+          "minLength": 1,
+          "pattern": "^[^,;{}()<>\\u0000-\\u001f\\u007f]+$",
+          "type": "string"
+        },
+        "line_height": {
+          "default": 1.8,
+          "description": "基础行高倍数，显式填写后也用于正文，省略时正文为 1.88 倍。基础值 1.8，取值 1–3，CSS 变量 --line-height",
+          "maximum": 3.0,
+          "minimum": 1.0,
+          "type": "number"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "title": "Formlight Folio · theme.toml",
+  "type": "object"
+}
