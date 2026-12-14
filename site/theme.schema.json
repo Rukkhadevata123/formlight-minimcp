@@ -29,6 +29,16 @@
           "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
           "type": "string"
         },
+        "frame": {
+          "default": "raised",
+          "description": "面板风格。省略时 blog 使用轻投影，docs 使用描边，minimal 使用平面分隔。基础值 \"raised\"，取值 flat / outlined / raised",
+          "enum": [
+            "flat",
+            "outlined",
+            "raised"
+          ],
+          "type": "string"
+        },
         "mode": {
           "default": "system",
           "description": "没有访客偏好时的明暗模式。基础值 \"system\"，取值 system / light / dark",
@@ -244,6 +254,15 @@
           ],
           "type": "string"
         },
+        "profile_position": {
+          "default": "sidebar",
+          "description": "首页资料卡默认随资料栏显示或隐藏。选择 intro 时放在首页介绍旁，窄屏上放在介绍下方。基础值 \"sidebar\"，取值 sidebar / intro",
+          "enum": [
+            "sidebar",
+            "intro"
+          ],
+          "type": "string"
+        },
         "sidebar": {
           "default": "left",
           "description": "资料栏和文章侧栏的位置，省略时由页面和预设决定。基础值 \"left\"，取值 left / right / hidden",
@@ -361,36 +380,36 @@
       "additionalProperties": false,
       "properties": {
         "extra_large": {
-          "default": 28,
-          "description": "首页横幅的圆角。基础值 28，取值 0–100，单位 px，CSS 变量 --shape-xl",
+          "default": 20,
+          "description": "首页横幅的圆角。基础值 20，取值 0–100，单位 px，CSS 变量 --shape-xl",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
         },
         "extra_small": {
-          "default": 8,
-          "description": "图片和图表的小圆角。基础值 8，取值 0–100，单位 px，CSS 变量 --shape-xs",
+          "default": 6,
+          "description": "图片和图表的小圆角。基础值 6，取值 0–100，单位 px，CSS 变量 --shape-xs",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
         },
         "large": {
-          "default": 24,
-          "description": "文章卡片和归档面板的圆角。基础值 24，取值 0–100，单位 px，CSS 变量 --shape-lg",
+          "default": 16,
+          "description": "文章卡片和归档面板的圆角。基础值 16，取值 0–100，单位 px，CSS 变量 --shape-lg",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
         },
         "medium": {
-          "default": 16,
-          "description": "正文提示框等容器的圆角。基础值 16，取值 0–100，单位 px，CSS 变量 --shape-md",
+          "default": 12,
+          "description": "正文提示框等容器的圆角。基础值 12，取值 0–100，单位 px，CSS 变量 --shape-md",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
         },
         "small": {
-          "default": 12,
-          "description": "导航项等小组件的圆角。基础值 12，取值 0–100，单位 px，CSS 变量 --shape-sm",
+          "default": 8,
+          "description": "导航项等小组件的圆角。基础值 8，取值 0–100，单位 px，CSS 变量 --shape-sm",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"

@@ -1,5 +1,18 @@
-// Reuse Folio's resolved links. The profile and index also work without JS.
 (() => {
+    // Narrow screens show a field and its values together. Keep the original
+    // headers for assistive technology, print and the scrollable fallback.
+    for (const table of document.querySelectorAll(".article-body table")) {
+        const headers = table.tHead?.rows[0]?.cells;
+        if (!headers || (headers.length < 3 && !table.querySelector("td:first-child code"))) continue;
+        if (table.querySelector("[rowspan], [colspan]")) continue;
+        const labels = Array.from(headers, cell => cell.textContent.trim());
+        for (const cell of table.querySelectorAll("tbody td:not(:first-child)")) {
+            cell.dataset.label = labels[cell.cellIndex] ?? "";
+        }
+        table.classList.add("field-table");
+    }
+
+    // The diagram and the guide links are native Folio navigation, even without JS.
     const home = document.querySelector(".home-content");
     if (!home) return;
 
@@ -15,27 +28,19 @@
         return svg;
     }
 
-    const hero = home.querySelector('[data-folio="hero"]');
-    const profile = home.querySelector(".profile");
-    const tools = profile?.querySelector("nav");
-    const diagram = hero?.querySelector(".hero-emblem");
-    const intro = hero?.querySelector(".hero-content");
+    const intro = home.querySelector(".hero-content");
     const start = intro?.querySelector(".hero-cta");
-    const platform = profile?.querySelector(".profile-desc");
+    const platform = home.querySelector(".profile-desc");
+    const tools = home.querySelector(".profile nav");
+    tools?.setAttribute("aria-label", "工具参数");
     const download = tools?.querySelector('a[href$="/releases/latest"]');
-    if (start && tools && diagram && download && platform) {
+    if (start && download && platform) {
         const actions = document.createElement("div");
         actions.className = "start-links";
         download.prepend(icon("M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"));
         actions.append(start, download);
         intro.prepend(platform);
         intro.append(actions);
-
-        tools.className = "tool-map";
-        tools.setAttribute("aria-label", profile.getAttribute("aria-label"));
-        tools.prepend(diagram);
-        hero.append(tools);
-        profile.remove();
     }
 
     // These undated pages are sorted by URL in Folio. Keep tab order and

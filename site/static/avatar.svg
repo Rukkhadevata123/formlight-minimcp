@@ -1,23 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
-  <defs>
-    <linearGradient id="mc-av-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#3b82f6"/>
-      <stop offset="55%" stop-color="#2563eb"/>
-      <stop offset="100%" stop-color="#1d4ed8"/>
-    </linearGradient>
-    <radialGradient id="mc-av-glow" cx="32" cy="18" r="30" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="mc-av-fg" x1="16" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="100%" stop-color="#dbeafe"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" fill="url(#mc-av-bg)"/>
-  <circle cx="32" cy="32" r="32" fill="url(#mc-av-glow)"/>
-  <rect x="15" y="18" width="34" height="28" rx="6.5" stroke="url(#mc-av-fg)" stroke-width="2.8" fill="rgba(255,255,255,0.10)"/>
-  <path d="M22 27L28 32L22 37" stroke="url(#mc-av-fg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M31.5 37H39.5" stroke="url(#mc-av-fg)" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="42" cy="25.5" r="2.7" fill="#93c5fd"/>
+  <path d="M7 38h50v7q0 6-6 8L36 60q-4 2-8 0l-15-7q-6-2-6-8Z" fill="#538eef"/>
+  <path d="M8 12 27 4q5-2 10 0l19 8q6 2 6 9v15q0 6-6 9l-19 8q-5 2-10 0L8 45q-6-3-6-9V21q0-7 6-9Z" fill="#14243c" stroke="#466186" stroke-width="2"/>
+  <path d="m16 20 10 9-10 9" stroke="#83bdff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 38h14" stroke="#d6ebff" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="46" cy="21" r="3.5" fill="#68e8c6"/>
 </svg>

@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 320" fill="none">
   <defs>
     <linearGradient id="lid" x1=".1" y1="0" x2=".75" y2="1">
-      <stop stop-color="#63b8ff"/>
-      <stop offset=".48" stop-color="#3281ff"/>
-      <stop offset="1" stop-color="#174cda"/>
+      <stop stop-color="#63c6ff"/>
+      <stop offset=".48" stop-color="#297bff"/>
+      <stop offset="1" stop-color="#143ece"/>
     </linearGradient>
     <linearGradient id="edge">
       <stop stop-color="#368cff"/>
@@ -13,8 +13,8 @@
     </linearGradient>
     <linearGradient id="base">
       <stop stop-color="#c7dcff"/>
-      <stop offset=".46" stop-color="#98c0ff"/>
-      <stop offset=".54" stop-color="#6497ef"/>
+      <stop offset=".46" stop-color="#87baff"/>
+      <stop offset=".54" stop-color="#4b80db"/>
       <stop offset="1" stop-color="#a5ccff"/>
     </linearGradient>
     <linearGradient id="rim" x2="0" y2="1">
@@ -34,8 +34,8 @@
       <path d="m72 32 11 -6m-20 11 2 -1" stroke="#337cf1" stroke-width="3" stroke-linecap="round"/>
     </g>
     <g id="pin">
-      <circle r="7" fill="#95caff" fill-opacity=".38"/>
-      <circle r="4" fill="#3789fa" stroke="#deefff" stroke-width="1.5"/>
+      <circle r="8" fill="currentColor" fill-opacity=".24"/>
+      <circle r="4.5" fill="currentColor" stroke="#101c35" stroke-width="2"/>
     </g>
     <path id="cross" d="M-4 0H4 M0 -4V4"/>
   </defs>
@@ -46,26 +46,26 @@
       <path d="m28 185 51 28q10 5 20 0l54-30q10-5 20 0l105 57q10 5 20 0l150-82q10-5 20 0l54 30"/>
       <path d="m95 275 154-84m63-79 63-34q9-5 9-12V37M17 125l80 44q9 5 18 0l140-76q9-5 9-12V28" stroke-dasharray="4 5"/>
       <path d="M157 263 269 324M402-4 295 54M20 233l210-115M377 296l157-85"/>
-      <use href="#top" transform="translate(270 202) scale(1.35)" stroke-dasharray="3 4"/>
+      <use href="#top" transform="translate(280 218) scale(1.52)" stroke-dasharray="3 4"/>
     </g>
     <g stroke-width="1.5" opacity=".8">
       <use href="#cross" x="25" y="156"/><use href="#cross" x="192" y="42"/>
       <use href="#cross" x="355" y="32"/><use href="#cross" x="473" y="185"/>
-      <use href="#cross" x="147" y="278"/><use href="#cross" x="322" y="294"/>
+      <use href="#cross" x="147" y="278"/><use href="#cross" x="351" y="294"/>
     </g>
-    <g stroke-width="2">
-      <path d="M89 70v39q0 9 9 14l95 52"/>
-      <path d="M474 77v19q0 9-9 14l-117 64"/>
-      <path d="M458 266v-15q0-9-9-14l-114-62"/>
-      <path d="m192 195-84 46q-9 5-18 0l-36-20" stroke-dasharray="5 6"/>
+    <g stroke-width="2.5">
+      <path d="M90 37v63q0 11 12 18l80 44" stroke="#77baff"/>
+      <path d="M470 37v63q0 11-12 18l-80 44" stroke="#4ce1b8"/>
+      <path d="M459 282v-41q0-11-12-18l-90-49.5" stroke="#b49aff"/>
+      <path d="M186 183l-80 44q-10 5-20 0l-32-18" stroke-dasharray="5 6"/>
     </g>
   </g>
-  <use href="#pin" x="133" y="142"/>
-  <use href="#pin" x="414" y="138"/>
-  <use href="#pin" x="406" y="214"/>
-  <use href="#pin" x="54" y="221"/>
+  <use href="#pin" x="122" y="129" color="#77baff"/>
+  <use href="#pin" x="438" y="129" color="#4ce1b8"/>
+  <use href="#pin" x="427" y="212" color="#b49aff"/>
+  <use href="#pin" x="54" y="209" color="#77baff"/>
 
-  <g transform="translate(270 125)">
+  <g transform="translate(280 111) scale(1.25)">
     <use href="#top" transform="translate(0 96) scale(1.06)" fill="#2b6de8" opacity=".26" filter="url(#blur)"/>
     <use href="#plate" y="65"/>
     <use href="#top" y="62" fill="#177afa" opacity=".44" filter="url(#blur)"/>
@@ -74,10 +74,10 @@
     <use href="#front" fill="url(#edge)"/>
     <use href="#top" fill="url(#lid)" stroke="#89ccff" stroke-width="1.75"/>
     <use href="#top" transform="scale(.91)" stroke="#c4e9ff" stroke-opacity=".42"/>
-    <g transform="matrix(.91 .5 -.91 .5 0 0)" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="-39" y="-31" width="78" height="62" rx="12" stroke-width="5"/>
-      <path d="m-22-10 12 10-12 10M0 10h17" stroke-width="6"/>
-      <circle cx="24" cy="-16" r="5" stroke="none" fill="#8fffe2"/>
+    <g transform="matrix(1 .55 -1 .55 0 0)" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="-39" y="-31" width="78" height="62" rx="13" stroke-width="5.5" fill="#123ca0" fill-opacity=".18"/>
+      <path d="M-23-10l12 10-12 10M0 10h18" stroke-width="6.5"/>
+      <circle cx="22" cy="-15" r="5" stroke="none" fill="#8fffe2"/>
     </g>
     <path d="m-85 24 16 9m6 4 4 2" stroke="#89ffe4" stroke-width="3.5" stroke-linecap="round"/>
     <path d="m59 39 3-2m4-2 3-2m4-2 3-2m4-2 3-2" stroke="#062fa1" stroke-width="4" stroke-linecap="round"/>
