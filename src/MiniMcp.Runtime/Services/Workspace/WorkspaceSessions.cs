@@ -2,7 +2,14 @@ namespace MiniMcp.Services.Workspace;
 
 internal readonly record struct SessionId(Guid Value);
 internal readonly record struct SessionHandle(ProjectId Project, WorkspaceId Workspace, SessionId Id);
-internal readonly record struct SessionCaller(string Subject, string? Conversation = null);
+internal readonly record struct SessionCaller(string Subject, string? Conversation = null)
+{
+    internal void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Subject) || Conversation is not null && string.IsNullOrWhiteSpace(Conversation))
+            throw new WorkspaceException("Caller and conversation identifiers must not be blank.");
+    }
+}
 internal sealed record SessionReadResult(ProjectId Project, WorkspaceId Workspace, ReadResult File);
 
 // This table belongs to one run. No transport state or caller-supplied paths select the workspace.
@@ -10,6 +17,7 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<SessionId, Session> _sessions = [];
+    private readonly Dictionary<CallKey, CancellationTokenSource> _calls = [];
     private readonly WorkspaceCatalog _catalog;
     private readonly TimeProvider _clock;
     private readonly TimeSpan _idleTimeout;
@@ -26,13 +34,10 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
         _clock = clock ?? TimeProvider.System;
     }
 
-    internal SessionHandle Open(ProjectId project, WorkspaceId workspace, SessionCaller caller)
+    internal SessionHandle Open(ProjectId project, WorkspaceId workspace, SessionCaller caller,
+        WorkspaceRevision? commandTarget = null)
     {
-        if (string.IsNullOrWhiteSpace(caller.Subject) ||
-            caller.Conversation is not null && string.IsNullOrWhiteSpace(caller.Conversation))
-        {
-            throw new WorkspaceException("Caller and conversation identifiers must not be blank.");
-        }
+        caller.Validate();
         _ = _catalog.Resolve(project, workspace);
         lock (_gate)
         {
@@ -48,52 +53,88 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
                 throw new WorkspaceException("The session limit has been reached. Close an idle session or retry later.");
 
             var handle = new SessionHandle(project, workspace, new SessionId(Guid.NewGuid()));
-            _sessions.Add(handle.Id, new Session(handle, caller, now));
+            _sessions.Add(handle.Id, new Session(handle, caller, commandTarget, now));
             return handle;
         }
     }
 
     internal Task<SessionReadResult> ReadFileAsync(SessionHandle handle, SessionCaller caller, string path,
-        int startLine, int? endLine, CancellationToken token)
+        int startLine, int? endLine, CancellationToken token, CallProgress? progress = null)
     {
         return RunAsync(handle, caller, async (workspace, cancellation) =>
         {
+            progress?.Phase = CallPhase.Running;
             var file = await workspace.ReadFileAsync(path, startLine, endLine, cancellation);
             return new SessionReadResult(handle.Project, handle.Workspace, file);
-        }, token);
+        }, token, progress?.Key);
+    }
+
+    internal Task<T> RunAsync<T>(SessionHandle handle, SessionCaller caller,
+        Func<ProjectWorkspace, CancellationToken, Task<T>> operation, CancellationToken token, CallKey? key = null)
+    {
+        return RunPinnedAsync(handle, caller, (_, cancellation) =>
+            operation(_catalog.Resolve(handle.Project, handle.Workspace), cancellation), token, key);
+    }
+
+    internal Task<T> RunCommandAsync<T>(SessionHandle handle, SessionCaller caller, CallKey key,
+        Func<ProjectWorkspace, WorkspaceRevision, CancellationToken, Task<T>> operation, CancellationToken token)
+    {
+        return RunPinnedAsync(handle, caller, (entry, cancellation) =>
+        {
+            var target = entry.CommandTarget ?? throw new WorkspaceException("This session does not allow Bash.");
+            return operation(_catalog.Resolve(handle.Project, handle.Workspace), target, cancellation);
+        }, token, key);
     }
 
     // Pin the session while work is queued or running. Never hold the table lock over I/O.
-    internal async Task<T> RunAsync<T>(SessionHandle handle, SessionCaller caller,
-        Func<ProjectWorkspace, CancellationToken, Task<T>> operation, CancellationToken token)
+    private async Task<T> RunPinnedAsync<T>(SessionHandle handle, SessionCaller caller,
+        Func<Session, CancellationToken, Task<T>> operation, CancellationToken token, CallKey? key)
     {
         token.ThrowIfCancellationRequested();
         Session entry;
+        CancellationTokenSource call;
         lock (_gate)
         {
             entry = Resolve(handle.Id, caller);
             if (entry.Handle != handle)
                 throw new WorkspaceException("The session does not match this project and workspace.");
+            call = CancellationTokenSource.CreateLinkedTokenSource(token, entry.Stop.Token);
+            if (key.HasValue)
+                _calls.Add(key.Value, call);
             entry.Active++;
         }
         try
         {
-            using var call = CancellationTokenSource.CreateLinkedTokenSource(token, entry.Stop.Token);
             call.Token.ThrowIfCancellationRequested();
-            var workspace = _catalog.Resolve(handle.Project, handle.Workspace);
-            return await operation(workspace, call.Token);
+            return await operation(entry, call.Token);
         }
         finally
         {
             lock (_gate)
             {
+                if (key.HasValue)
+                    _calls.Remove(key.Value);
                 if (--entry.Active == 0)
                 {
                     entry.IdleSince = _clock.GetTimestamp();
                     entry.Drained?.SetResult();
                 }
             }
+            call.Dispose();
         }
+    }
+
+    internal async Task<bool> CancelAsync(CallKey key)
+    {
+        Task cancel;
+        lock (_gate)
+        {
+            if (!_calls.TryGetValue(key, out var source))
+                return false;
+            cancel = source.CancelAsync();
+        }
+        await cancel;
+        return true;
     }
 
     internal Task CloseAsync(SessionId id, SessionCaller caller)
@@ -160,10 +201,11 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
         return entry.Closing is null && entry.Active == 0 && _clock.GetElapsedTime(entry.IdleSince, now) >= _idleTimeout;
     }
 
-    private sealed class Session(SessionHandle handle, SessionCaller caller, long now)
+    private sealed class Session(SessionHandle handle, SessionCaller caller, WorkspaceRevision? commandTarget, long now)
     {
         internal SessionHandle Handle { get; } = handle;
         internal SessionCaller Caller { get; } = caller;
+        internal WorkspaceRevision? CommandTarget { get; } = commandTarget;
         internal long IdleSince { get; set; } = now;
         internal int Active { get; set; }
         internal CancellationTokenSource Stop { get; } = new();

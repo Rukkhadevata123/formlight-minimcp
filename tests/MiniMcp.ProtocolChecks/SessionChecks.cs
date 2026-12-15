@@ -1,55 +1,17 @@
-using System.Diagnostics;
 using MiniMcp.Services.Workspace;
 using static Check;
+using static WorkspaceFixture;
 
 internal static class SessionChecks
 {
-    private static readonly ProjectId Repo = new("repo");
-    private static readonly ProjectId Plain = new("plain");
-    private static readonly WorkspaceId First = new("first");
-    private static readonly WorkspaceId Second = new("second");
     private static readonly SessionCaller Owner = new("owner", "chat-a");
 
     internal static async Task RunAsync(DirectoryInfo fixture, CancellationToken token)
     {
-        var main = fixture.CreateSubdirectory("main").FullName;
-        try
-        {
-            await CheckWorktreesAsync(fixture, main, token);
-        }
-        finally
-        {
-            // Git's loose objects are read-only on Windows. Allow the fixture owner to delete them.
-            var objects = new DirectoryInfo(Path.Combine(main, ".git", "objects"));
-            if (OperatingSystem.IsWindows() && objects.Exists)
-            {
-                foreach (var file in objects.EnumerateFiles("*", SearchOption.AllDirectories))
-                    file.IsReadOnly = false;
-            }
-        }
-    }
-
-    private static async Task CheckWorktreesAsync(DirectoryInfo fixture, string main, CancellationToken token)
-    {
-        var first = Path.Combine(fixture.FullName, "工作区 A");
-        var second = Path.Combine(fixture.FullName, "worktree B");
-        var plain = fixture.CreateSubdirectory("plain").FullName;
-        var settings = Path.Combine(fixture.FullName, "settings.json");
-        var recovery = Path.Combine(fixture.FullName, "recovery");
-
-        await GitAsync(main, token, "init", "-q", "-b", "main");
-        await GitAsync(main, token, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
-            "commit", "-q", "--allow-empty", "-m", "fixture");
-        await GitAsync(main, token, "worktree", "add", "-q", "-b", "task-a", first);
-        await GitAsync(main, token, "worktree", "add", "-q", "-b", "task-b", second);
-        await File.WriteAllTextAsync(Path.Combine(first, "README.md"), "title\n甲\r\nend", token);
-        await File.WriteAllTextAsync(Path.Combine(second, "README.md"), "title\n乙\r\nend", token);
-        await File.WriteAllTextAsync(Path.Combine(plain, "README.md"), "title\n丙\r\nend", token);
-
-        // Reuse a workspace short name across projects to exercise both parts of the key.
-        ProjectDefinition[] projects = [new(Repo, [new(First, first), new(Second, second)]), new(Plain, [new(First, plain)])];
-        var catalog = await WorkspaceCatalog.CreateAsync(projects, settings, recovery, token);
-        await CheckCatalogAsync(fixture, settings, recovery, first, plain, token);
+        using var roots = new WorkspaceFixture(fixture);
+        var catalog = await roots.CreateCatalogAsync(token);
+        var (first, second, plain) = (roots.FirstRoot, roots.SecondRoot, roots.PlainRoot);
+        await CheckCatalogAsync(fixture, roots.Settings, roots.Recovery, first, plain, token);
         await CheckReadsAsync(catalog, token);
         await CheckLifetimeAsync(catalog, token);
         await CheckShutdownAsync(catalog, token);
@@ -62,8 +24,8 @@ internal static class SessionChecks
             Assert(await File.ReadAllTextAsync(Path.Combine(path, "README.md"), token) == $"title\n{expected}\r\nend",
                 "The uncommitted file is unchanged.");
         }
-        Assert(await GitAsync(main, token, "status", "--porcelain") == "", "The main worktree is clean.");
-        Assert(!Directory.Exists(recovery), "Read-only sessions never create recovery storage.");
+        Assert(await GitAsync(roots.MainRoot, token, "status", "--porcelain") == "", "The main worktree is clean.");
+        Assert(!Directory.Exists(roots.Recovery), "Read-only sessions never create recovery storage.");
     }
 
     private static async Task CheckCatalogAsync(DirectoryInfo fixture, string settings, string recovery,
@@ -271,38 +233,6 @@ internal static class SessionChecks
             throw new InvalidOperationException("Expected cancellation.");
         }
         catch (OperationCanceledException) { }
-    }
-
-    private static async Task<string> GitAsync(string root, CancellationToken token, params string[] arguments)
-    {
-        var start = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = root,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.Ordinal)).ToArray())
-            start.Environment.Remove(name);
-        start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
-        start.Environment["GIT_CONFIG_GLOBAL"] = Path.Combine(root, "absent.gitconfig");
-        foreach (var argument in arguments)
-            start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start Git.");
-        var output = process.StandardOutput.ReadToEndAsync(token);
-        var errors = process.StandardError.ReadToEndAsync(token);
-        try
-        {
-            await process.WaitForExitAsync(token);
-        }
-        finally
-        {
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
-        }
-        Assert(process.ExitCode == 0, $"Git fixture failed: {await errors}");
-        return (await output).TrimEnd();
     }
 
     private sealed class ManualClock : TimeProvider

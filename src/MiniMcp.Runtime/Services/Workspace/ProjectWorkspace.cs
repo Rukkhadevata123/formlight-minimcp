@@ -5,7 +5,8 @@ using MiniMcp.Configuration;
 
 namespace MiniMcp.Services.Workspace;
 
-internal sealed class WorkspaceException(string message) : Exception(message);
+internal class WorkspaceException(string message) : Exception(message);
+internal sealed class WorkspaceConflictException(string message) : WorkspaceException(message);
 internal sealed record ReadResult(string Path, int StartLine, int EndLine, int TotalLines, bool Truncated, string Content);
 
 internal sealed record TextFile(ImmutableArray<byte> Bytes, string Text, bool HasBom, UnixFileMode? Mode, RecoveryFileIdentity Identity);
@@ -68,6 +69,12 @@ internal sealed partial class ProjectWorkspace(string root, string settingsFile)
         var full = ResolveProjectPath(root, path);
         RejectLinksInPath(full);
         return Directory.Exists(full) ? full : throw new WorkspaceException("workdir must name an existing project directory.");
+    }
+
+    internal void VerifyIdentity(RecoveryFileIdentity expected)
+    {
+        if (RecoveryFileSystem.DirectoryIdentity(ResolveDirectory(".")) != expected)
+            throw new WorkspaceConflictException("The registered workspace directory has been replaced.");
     }
 
     private static string ResolveProjectPath(string root, string path)

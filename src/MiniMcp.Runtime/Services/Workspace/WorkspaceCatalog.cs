@@ -9,6 +9,20 @@ internal readonly record struct WorkspaceId(string Value);
 internal sealed record ProjectDefinition(ProjectId Id, ImmutableArray<WorkspaceDefinition> Workspaces);
 internal sealed record WorkspaceDefinition(WorkspaceId Id, string Root);
 
+// Captured when the host grants command access. Recheck under the mutation lock after any wait.
+internal sealed record WorkspaceRevision(RecoveryFileIdentity Identity, string? Head)
+{
+    internal async Task VerifyAsync(ProjectWorkspace workspace, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        workspace.VerifyIdentity(Identity);
+        if (await GitWorktree.HeadAsync(workspace.Root, token) != Head)
+            throw new WorkspaceConflictException("The Git worktree HEAD changed. Open a new session.");
+        workspace.VerifyIdentity(Identity);
+        token.ThrowIfCancellationRequested();
+    }
+}
+
 // One validated snapshot per run. Sessions targeting the same directory share its workspace.
 internal sealed class WorkspaceCatalog
 {
@@ -17,15 +31,23 @@ internal sealed class WorkspaceCatalog
 
     private WorkspaceCatalog() { }
 
+    internal IEnumerable<ProjectWorkspace> Workspaces => _workspaces.Values.Select(entry => entry.Workspace);
+
+    internal async Task<WorkspaceRevision> CaptureAsync(ProjectId project, WorkspaceId workspace, CancellationToken token)
+    {
+        var target = Resolve(project, workspace);
+        var head = await GitWorktree.HeadAsync(target.Root, token);
+        return new WorkspaceRevision(_workspaces[(project, workspace)].Identity, head);
+    }
+
     internal ProjectWorkspace Resolve(ProjectId project, WorkspaceId workspace)
     {
         if (!_workspaces.TryGetValue((project, workspace), out var target))
             throw new WorkspaceException("Unknown project or workspace.");
 
         // A worktree can be moved and its old path reused during the same run.
-        var root = target.Workspace.ResolveDirectory(".");
-        return RecoveryFileSystem.DirectoryIdentity(root) == target.Identity
-            ? target.Workspace : throw new WorkspaceException("The registered workspace directory has been replaced.");
+        target.Workspace.VerifyIdentity(target.Identity);
+        return target.Workspace;
     }
 
     internal static async Task<WorkspaceCatalog> CreateAsync(IEnumerable<ProjectDefinition> projects,
