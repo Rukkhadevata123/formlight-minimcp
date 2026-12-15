@@ -2,13 +2,14 @@
 @attribute [AllowAnonymous]
 
 <main class="panel sign-in">
+    <div class="brand"><img src="@Assets["minimcp.svg"]" width="36" height="36" alt="" />MiniMcp</div>
     <h1>登录本机管理页</h1>
-    <p>输入启动终端显示的管理访问码。</p>
     <form method="post" action="/sign-in">
         <AntiforgeryToken />
         <input type="hidden" name="returnUrl" value="@ReturnUrl" />
         <label for="code">管理访问码</label>
-        <input id="code" name="code" type="password" required autocomplete="off" />
+        <input id="code" name="code" type="password" required autocomplete="off" autofocus aria-describedby="code-hint" />
+        <span id="code-hint" class="muted">访问码显示在启动 MiniMcp 的终端中。</span>
         @if (Invalid)
         {
             <p class="error" role="alert">访问码不正确。</p>

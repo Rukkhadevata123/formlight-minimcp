@@ -49,7 +49,7 @@
             @if (_confirmClear)
             {
                 <span>将清空所有标签页共用的日志缓存。</span>
-                <button @onclick="Clear">确认清空全部日志</button>
+                <button class="danger" @onclick="Clear">确认清空全部日志</button>
                 <button class="secondary" @onclick="() => _confirmClear = false">取消</button>
             }
             else if (!logs.IsEmpty)

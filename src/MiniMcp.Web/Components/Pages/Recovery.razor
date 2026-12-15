@@ -27,10 +27,16 @@
                 <div class="record-row" @key="row.Name">
                     @if (row.ChangeId != Guid.Empty)
                     {
-                        <a href="@Link(row.ChangeId)" aria-current="@(row.ChangeId == _selectedId ? "true" : null)"><code>@row.ChangeId</code></a>
+                        <a href="@Link(row.ChangeId)" aria-current="@(row.ChangeId == _selectedId ? "true" : null)">
+                            @if (row.CreatedAtUtc is { } created)
+                            {
+                                <strong>@created.ToLocalTime().ToString("G")</strong>
+                            }
+                            <code>@row.ChangeId</code>
+                        </a>
                     }
                     else { <code>@row.Name</code> }
-                    <small>@row.CreatedAtUtc?.ToLocalTime().ToString("g") · @row.State · @row.PathCount 个路径</small>
+                    <small>@row.State · @row.PathCount 个路径</small>
                     @if (row.Error is not null) { <small class="error">@row.Error</small> }
                 </div>
             }

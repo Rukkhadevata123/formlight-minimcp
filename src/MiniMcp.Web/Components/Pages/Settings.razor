@@ -7,7 +7,7 @@
 <ConsoleShell State="@Snapshot.Status.ToString()" StatusText="@Snapshot.StatusText" ProtectDraftNavigation="true">
     <h1>运行配置</h1>
     <section class="panel">
-        <label class="field-label" for="settings-path">配置文件</label>
+        <label class="settings-label" for="settings-path">配置文件</label>
         <div class="value-line">
             <input id="settings-path" disabled="@_busy" @bind="_path" @bind:event="oninput" />
             <button class="secondary" disabled="@_busy" @onclick="OpenAsync">打开配置</button>
@@ -53,13 +53,13 @@
         </fieldset>
         @if (_checkedFields == _fields && _checkedTarget is { } target)
         {
-            <section class="panel" aria-label="校验结果">
+            <section class="panel validation" aria-label="校验结果">
                 <strong>@(target.AuthenticationMode == "Local" ? "本机凭据已就绪" : "Cloudflare Access 配置已通过本机校验")</strong>
                 <dl><dt>项目目录</dt><dd><code>@target.ProjectRoot</code></dd><dt>Bash</dt><dd><code>@target.BashPath</code></dd>
                     <dt>恢复目录</dt><dd><code>@target.RecoveryDirectory</code></dd></dl>
             </section>
         }
-        <div class="panel">
+        <div class="panel settings-actions">
             <p role="status">@(Dirty ? "有未保存的修改" : _document.Revision is null ? "新配置草稿" : "草稿与打开的版本一致")</p>
             <div class="log-tools">
                 <button id="save-settings" disabled="@(_busy || _path != _document.FilePath)" @onclick="SaveAsync">保存并使用配置</button>

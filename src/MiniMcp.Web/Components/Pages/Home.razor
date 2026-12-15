@@ -18,7 +18,7 @@
     <h1>概览</h1>
     <section class="panel hero-panel" data-state="@snapshot.Status" aria-label="服务状态">
         <div class="service-header">
-            <h2 id="runtime-status" class="status" data-state="@snapshot.Status" role="status">@snapshot.StatusText</h2>
+            <h2>MCP 服务 <span id="runtime-status" class="status" data-state="@snapshot.Status" role="status">@snapshot.StatusText</span></h2>
             <div class="actions">
                 @switch (snapshot.Status)
                 {
@@ -43,15 +43,21 @@
         </div>
         @if (target is not null)
         {
-            <p class="field-label">@(stopped ? "待启动项目 · 已保存配置" : "本次项目")</p>
-            <div class="value-line"><code>@target.ProjectRoot</code><CopyButton Text="@target.ProjectRoot" Label="复制路径" /></div>
+            <div class="value-line project">
+                <span class="muted">@(stopped ? "待启动项目 · 已保存配置" : "本次项目")</span>
+                <code>@target.ProjectRoot</code>
+                <CopyButton Text="@target.ProjectRoot" Label="复制路径" />
+            </div>
         }
         @if (stopped && _previewError is not null)
         {
             <p class="error" role="status">@_previewError</p>
             <a href="/settings" data-enhance-nav="false">打开运行配置</a>
         }
-        <p class="account">执行账号 <code>@Environment.UserName</code> · <code>read_file</code> · <code>bash</code> · <code>apply_patch</code></p>
+        <div class="account">
+            <span>执行账号 <code>@Environment.UserName</code></span>
+            <span>MCP 工具 <code>read_file</code> <code>bash</code> <code>apply_patch</code></span>
+        </div>
         <p class="muted">Bash 可访问此账号可用的文件、程序和网络。补丁恢复仅覆盖 apply_patch 写入的修改。</p>
     </section>
 
@@ -86,63 +92,74 @@
     <div class="connection-grid">
         <section class="panel" aria-labelledby="connection-heading">
             <h2 id="connection-heading">本机连接与会话</h2>
-            @if (target is not null)
-            {
-                <dl>
+            <dl>
+                @if (target is not null)
+                {
                     <dt>@(snapshot.Status == RuntimeStatus.Running ? "MCP 地址" : "配置地址")</dt>
-                    <dd><code>@target.Endpoint</code></dd>
+                    <dd class="value-line">
+                        <code>@target.Endpoint</code>
+                        <CopyButton Text="@target.Endpoint.AbsoluteUri" Label="复制 MCP 地址" />
+                    </dd>
                     <dt>认证方式</dt><dd>@target.AuthenticationMode</dd>
                     @if (snapshot.Status == RuntimeStatus.Running)
                     {
                         <dt>健康检查</dt><dd><a href="@(new Uri(target.Endpoint, "/healthz"))" target="_blank" rel="noopener">/healthz ↗</a></dd>
                         <dt>启动时间</dt><dd>@snapshot.StartedAt?.ToString("G")</dd>
                     }
-                </dl>
-                <CopyButton Text="@target.Endpoint.AbsoluteUri" Label="复制 MCP 地址" />
-            }
-            @if (runId is not null)
+                }
+                @if (runId is not null)
+                {
+                    <dt>@(stopped ? "上次运行 RunId" : "RunId")</dt>
+                    <dd><a href="@($"/logs?runId={runId:D}")"><code id="run-id">@runId</code></a></dd>
+                }
+            </dl>
+            @if (target is null && runId is null)
             {
-                <p class="field-label">@(stopped ? "上次运行 RunId" : "RunId")</p>
-                <a href="@($"/logs?runId={runId:D}")"><code id="run-id">@runId</code></a>
+                <p class="muted">读取配置后显示连接信息。</p>
             }
         </section>
-        <section class="panel" aria-labelledby="tunnel-heading">
-            <h2 id="tunnel-heading">Cloudflare 隧道</h2>
-            @if (snapshot.Status == RuntimeStatus.Running && snapshot.Tunnel is { } tunnel)
-            {
-                <p role="status">@(tunnel.Error ?? (tunnel.State == TunnelState.Running ? "进程运行中" : "已停止"))</p>
-                @if (tunnel.State == TunnelState.Running)
+        <div class="panel">
+            <section aria-labelledby="tunnel-heading">
+                <h2 id="tunnel-heading">Cloudflare 隧道</h2>
+                @if (snapshot.Status == RuntimeStatus.Running && snapshot.Tunnel is { } tunnel)
                 {
-                    <button class="secondary" @onclick="() => Controller.SetTunnelRunningAsync(runId, false)">停止隧道</button>
+                    <p role="status">@(tunnel.Error ?? (tunnel.State == TunnelState.Running ? "进程运行中" : "已停止"))</p>
+                    @if (tunnel.State == TunnelState.Running)
+                    {
+                        <button class="secondary" @onclick="() => Controller.SetTunnelRunningAsync(runId, false)">停止隧道</button>
+                    }
+                    else
+                    {
+                        <button @onclick="() => Controller.SetTunnelRunningAsync(runId, true)">@(tunnel.State == TunnelState.Faulted ? "重试隧道" : "启动隧道")</button>
+                        @if (tunnel.State == TunnelState.Faulted)
+                        {
+                            <a href="@($"/logs?runId={runId:D}")">查看本次运行日志</a>
+                        }
+                    }
                 }
                 else
                 {
-                    <button @onclick="() => Controller.SetTunnelRunningAsync(runId, true)">@(tunnel.State == TunnelState.Faulted ? "重试隧道" : "启动隧道")</button>
-                    @if (tunnel.State == TunnelState.Faulted)
-                    {
-                        <a href="@($"/logs?runId={runId:D}")">查看本次运行日志</a>
-                    }
+                    <p class="muted">@(target is null ? "未取得隧道配置" : target.ManagedTunnelEnabled ? "等待 MCP 服务就绪" : "受管隧道已禁用")</p>
                 }
-            }
-            else
+                @if (target?.PublicEndpoint is { } endpoint)
+                {
+                    <p class="field-label">公网 MCP 地址（待客户端验证）</p>
+                    <div class="value-line"><code>@endpoint</code><CopyButton Text="@endpoint.AbsoluteUri" Label="复制公网地址" /></div>
+                }
+            </section>
+            @if (target is not null)
             {
-                <p class="muted">@(target is null ? "未取得隧道配置" : target.ManagedTunnelEnabled ? "等待 MCP 服务就绪" : "受管隧道已禁用")</p>
+                <section class="runtime-config" aria-label="运行配置">
+                    <div class="section-header">
+                        <h2>运行配置</h2>
+                        <a href="/settings" data-enhance-nav="false">设置 →</a>
+                    </div>
+                    <dl><dt>Bash</dt><dd><code>@target.BashPath</code></dd>
+                        <dt>恢复目录</dt><dd><code>@target.RecoveryDirectory</code></dd></dl>
+                </section>
             }
-            @if (target?.PublicEndpoint is { } endpoint)
-            {
-                <p class="field-label">公网 MCP 地址（待客户端验证）</p>
-                <div class="value-line"><code>@endpoint</code><CopyButton Text="@endpoint.AbsoluteUri" Label="复制公网地址" /></div>
-            }
-        </section>
+        </div>
     </div>
-    @if (target is not null)
-    {
-        <section class="panel" aria-label="运行配置">
-            <h2>运行配置</h2>
-            <dl><dt>Bash</dt><dd><code>@target.BashPath</code></dd>
-                <dt>恢复目录</dt><dd><code>@target.RecoveryDirectory</code></dd></dl>
-        </section>
-    }
     @if (snapshot.Error is null)
     {
         <section class="panel" aria-labelledby="log-heading">
