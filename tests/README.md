@@ -16,11 +16,14 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build
 dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter patch_faults
 ```
 
-所有检查均在独立的临时目录中创建临时项目、v2 配置、凭据与恢复目录，不接触用户本机配置。`read_file`、`bash`、`apply_patch` 与 `access` 使用官方 MCP SDK 客户端通过真实 HTTP 往返验证，协商协议版本为 `2026-07-28`。
+所有检查都使用独立的临时目录，按需创建项目、v2 配置、凭据与恢复目录，不接触用户的 MiniMcp 配置。`read_file`、`bash`、`apply_patch` 与 `access` 使用官方 MCP SDK 客户端通过真实 HTTP 往返验证，协商协议版本为 `2026-07-28`。
+
+`sessions` 需要能从 `PATH` 调用 Git。该组在临时仓库中创建两个分支和两个关联 worktree，直接调用 Runtime 的 C# 接口。测试使用内存项目清单，现有 v2 配置与 MCP 工具仍使用单项目。
 
 | `--filter` | 覆盖范围 |
 | --- | --- |
 | `read_file` | 真实 HTTP 本机 Bearer 认证、Host 与 Origin 校验、三工具发现、指定行范围读取及工具错误后的继续调用 |
+| `sessions` | 两个 worktree 和一个普通目录的四会话并发读取，项目、工作区、身份与对话校验，容量、空闲过期、取消、关闭与重启隔离 |
 | `bash` | Git 与文本搜索、工作目录校验、双流截断、超时、客户端取消、停服及子进程组 / Job Object 清理 |
 | `configuration` | v2 路径解析、SHA-256 文件修订、并发保存冲突与无效草稿校验 |
 | `apply_patch` | SDK 补丁预演与提交、UTF-8 BOM / 行尾 / Linux 权限字节核对、移动与删除，以及恢复前文件或备份变化检测 |

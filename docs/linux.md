@@ -133,7 +133,7 @@ systemctl --user stop minimcp.service
 
 ## 4. 跨平台检查
 
-在仓库根目录运行全部九组协议与运行时检查：
+在仓库根目录运行全部协议与运行时检查。
 
 ```bash
 dotnet build MiniMcp.slnx

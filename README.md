@@ -150,7 +150,7 @@ dotnet build MiniMcp.slnx --no-restore --no-incremental -p:AnalysisModeStyle=Rec
 dotnet format style MiniMcp.slnx --no-restore --verify-no-changes --severity warn
 ```
 
-全部九组检查的覆盖范围与 Windows Chrome 浏览器验收命令见[测试清单](tests/README.md)。
+各组检查的覆盖范围与 Windows Chrome 浏览器验收命令见[测试清单](tests/README.md)。
 
 ## 实现参考与许可证
 

@@ -98,7 +98,7 @@ dotnet publish src/MiniMcp.Web -c Release --no-build --no-restore --no-self-cont
 
 ## 4. 校验与浏览器验收
 
-在仓库根目录运行九组协议与运行时检查，以及五个 Windows Chrome 浏览器验收场景（需要 PowerShell 7 `pwsh` 与 Google Chrome）：
+在仓库根目录运行全部协议与运行时检查，以及默认的 Windows Chrome 浏览器验收场景（需要 PowerShell 7 `pwsh` 与 Google Chrome）。
 
 ```powershell
 dotnet build MiniMcp.slnx

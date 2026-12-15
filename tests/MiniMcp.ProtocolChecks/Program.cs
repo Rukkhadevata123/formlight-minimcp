@@ -19,7 +19,7 @@ if (args is ["tunnel", "--no-autoupdate", "run", "--token-file", var marker])
 if (args is ["--cleanup-fixture", .. var webArgs])
     return await ManagementChecks.RunBrowserHostAsync(webArgs);
 
-string[] groups = [testName, "bash", "configuration", "apply_patch", "patch_faults", "access", "tunnel", "management", "settings_recovery"];
+string[] groups = [testName, "sessions", "bash", "configuration", "apply_patch", "patch_faults", "access", "tunnel", "management", "settings_recovery"];
 if (args is ["--filter", var group] && groups.Contains(group))
 {
     groups = [group];
@@ -39,7 +39,8 @@ try
         Console.WriteLine($"RUN {name}");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         await CheckGroupAsync(fixture.CreateSubdirectory(name), name, deadline.Token);
-        Console.WriteLine(name is "configuration" or "patch_faults" or "management" or "settings_recovery" ? $"PASS {name}" : $"PASS {name} (Streamable HTTP {protocolVersion})");
+        Console.WriteLine(name is "sessions" or "configuration" or "patch_faults" or "management" or "settings_recovery"
+            ? $"PASS {name}" : $"PASS {name} (Streamable HTTP {protocolVersion})");
     }
 }
 catch (Exception error)
@@ -63,6 +64,11 @@ return exitCode;
 
 static async Task CheckGroupAsync(DirectoryInfo fixture, string group, CancellationToken cancellationToken)
 {
+    if (group == "sessions")
+    {
+        await SessionChecks.RunAsync(fixture, cancellationToken);
+        return;
+    }
     var project = fixture.CreateSubdirectory("project").FullName;
     var config = fixture.CreateSubdirectory("config").FullName;
     var paths = new ConfigurationPaths(config, Path.Combine(fixture.FullName, "state"));
