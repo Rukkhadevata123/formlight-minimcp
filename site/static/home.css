@@ -156,6 +156,7 @@
     }
 
     .home-intro .profile-body img {
+        align-self: start;
         height: auto;
         aspect-ratio: 560 / 320;
         margin-block: clamp(0px, 72px - 17cqw, 24px);
@@ -165,8 +166,14 @@
     }
 
     .home-intro .profile nav {
+        --diagram-height: calc(57.143cqw + 2 * clamp(0px, 72px - 17cqw, 24px));
         position: relative;
         align-self: stretch;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: .5rem;
+        padding: calc(var(--diagram-height) + .35rem) .5rem 1rem;
     }
 
     /* Override the docs preset's primary button treatment for the first tool. */
@@ -197,7 +204,18 @@
     /* Measure from the nearest edge so small screens gain clearance around the stack. */
     .profile a[href$="#read-file"] { left: 16%; top: 10.3cqw; --signal: #77baff; }
     .profile a[href$="#bash"] { left: 84%; top: 10.3cqw; --signal: #4ce1b8; }
-    .profile a[href$="#apply-patch"] { left: 82%; top: calc(100% - 10cqw); --signal: #b49aff; }
+    .profile a[href$="#apply-patch"] { left: 82%; top: calc(var(--diagram-height) - 10cqw); --signal: #b49aff; }
+
+    .home-intro .profile-body nav a:is([href$="#list-projects"], [href$="-session"]) {
+        --signal: #afc5ec;
+        position: static;
+        translate: none;
+        padding: .45em .65em;
+        font-size: clamp(.72rem, 2.6cqw, .85rem);
+        border-width: 1px;
+    }
+
+    .profile nav a:is([href$="#list-projects"], [href$="-session"])::before { display: none; }
 
     /* With scripts disabled these two items stay in the profile. */
     .home-intro .profile .profile-desc {
@@ -208,7 +226,7 @@
         color: #acbedd;
     }
 
-    .profile a[href$="/releases/latest"] { left: 18%; top: calc(100% - 10cqw); --signal: #afc5ec; }
+    .profile a[href$="/releases/latest"] { left: 18%; top: calc(var(--diagram-height) - 10cqw); --signal: #afc5ec; }
 
     .home-intro .profile-body nav a[href]:is(:hover, :focus-visible) {
         background: color-mix(in srgb, var(--signal) 18%, var(--console));

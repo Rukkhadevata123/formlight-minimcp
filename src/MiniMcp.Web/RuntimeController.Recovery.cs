@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using MiniMcp.Configuration;
 using MiniMcp.Recovery;
+using MiniMcp.Services.Workspace;
 
 namespace MiniMcp.Web;
 
@@ -16,9 +18,47 @@ internal readonly record struct RecoveryScope(RuntimeStatus Status, Guid? RunId,
 
 internal sealed partial class RuntimeController
 {
-    private (SettingsDocument Document, LocalRecoverySession Session)? _maintenance;
+    private sealed record Maintenance(SettingsDocument Document, WorkspaceCatalog Catalog)
+    {
+        internal Dictionary<WorkspaceKey, LocalRecoverySession> Sessions { get; } = [];
+    }
 
-    internal async Task<T> WithRecoveryAsync<T>(RecoveryScope scope,
+    private Maintenance? _maintenance;
+
+    private void CheckScope(RecoveryScope scope)
+    {
+        if (!scope.Available || scope != RecoveryScope.From(_snapshot))
+            throw new InvalidOperationException("运行状态或配置已改变，请重新载入修改记录。");
+    }
+
+    private async Task<Maintenance> MaintenanceAsync(CancellationToken token)
+    {
+        // Re-read the disk revision on confirmation too. Another management host may have saved a new file.
+        var document = await store.ReadSettingsAsync(SelectedFile, workingDirectory, token);
+        if (_maintenance is not { } current || current.Document.FilePath != document.FilePath
+            || current.Document.Revision != document.Revision)
+        {
+            _maintenance = new Maintenance(document, await store.ResolveWorkspacesAsync(document, token));
+        }
+        return _maintenance;
+    }
+
+    internal async Task<ImmutableArray<WorkspaceTarget>> RecoveryTargetsAsync(RecoveryScope scope, CancellationToken token)
+    {
+        await _commands.WaitAsync(token);
+        try
+        {
+            CheckScope(scope);
+            return scope.Status == RuntimeStatus.Running
+                ? _snapshot.Target!.Workspaces : (await MaintenanceAsync(token)).Catalog.Targets;
+        }
+        finally
+        {
+            _commands.Release();
+        }
+    }
+
+    internal async Task<T> WithRecoveryAsync<T>(RecoveryScope scope, WorkspaceKey key,
         Func<LocalRecoverySession, CancellationToken, Task<T>> action, CancellationToken token)
     {
         using var call = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.ApplicationStopping);
@@ -26,22 +66,21 @@ internal sealed partial class RuntimeController
         LocalRecoverySession live;
         try
         {
-            if (!scope.Available || scope != RecoveryScope.From(_snapshot))
-                throw new InvalidOperationException("运行状态或配置已改变，请重新载入修改记录。");
+            CheckScope(scope);
             if (_resources is McpRuntime runtime)
             {
-                live = runtime.Recovery;
+                live = runtime.RecoveryFor(key);
             }
             else
             {
                 // Hold the lifecycle gate during offline work so startup cannot create a second mutation lock.
-                var document = await store.ReadSettingsAsync(SelectedFile, workingDirectory, call.Token);
-                if (_maintenance is not { } maintenance || maintenance.Document != document)
+                var maintenance = await MaintenanceAsync(call.Token);
+                if (!maintenance.Sessions.TryGetValue(key, out var session))
                 {
-                    maintenance = (document, LocalRecoverySession.Open(store, document));
-                    _maintenance = maintenance;
+                    session = LocalRecoverySession.Open(maintenance.Catalog, key);
+                    maintenance.Sessions.Add(key, session);
                 }
-                return await action(maintenance.Session, call.Token);
+                return await action(session, call.Token);
             }
         }
         finally

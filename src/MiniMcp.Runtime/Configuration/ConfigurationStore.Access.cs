@@ -72,11 +72,10 @@ public sealed partial class ConfigurationStore
         return tunnel;
     }
 
-    private static string ResolveTunnelCredentialLocation(TunnelSettings settings, WorkspaceLocation workspace)
+    private static string ResolveTunnelCredentialLocation(TunnelSettings settings, string file, string recovery)
     {
-        var file = workspace.SettingsFile;
         var token = ResolveRelativeTo(settings.TokenFilePath, file, "tunnel.tokenFilePath");
-        var overlaps = ProjectWorkspace.ContainsPath(workspace.ProjectRoot, token) || ProjectWorkspace.ContainsPath(workspace.RecoveryDirectory, token)
+        var overlaps = ProjectWorkspace.ContainsPath(recovery, token)
             || ProjectWorkspace.SamePath(file, token)
             || ProjectWorkspace.SamePath(token, Path.Combine(Path.GetDirectoryName(file)!, LocalCredential.FileName));
         return overlaps

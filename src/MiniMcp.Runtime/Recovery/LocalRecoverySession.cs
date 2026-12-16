@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Text;
-using MiniMcp.Configuration;
 using MiniMcp.Services.Patching;
 using MiniMcp.Services.Workspace;
 
@@ -65,6 +64,7 @@ public sealed class LocalRecoveryPreparation
 public sealed class LocalRecoverySession
 {
     private readonly RecoveryStore _store;
+    private readonly ProjectWorkspace _workspace;
     private readonly RecoveryPreviewService _previews;
     private readonly RecoveryRestoreService _restores;
     private readonly CancellationToken _stopping;
@@ -74,6 +74,7 @@ public sealed class LocalRecoverySession
 
     internal LocalRecoverySession(ProjectWorkspace workspace, PatchService patches, RecoveryStore store, CancellationToken stopping)
     {
+        _workspace = workspace;
         _store = store;
         _previews = new(workspace, store);
         _restores = new(workspace, patches, store, _previews);
@@ -81,23 +82,19 @@ public sealed class LocalRecoverySession
     }
 
     /// <summary>Opens local maintenance while the MCP listener is stopped.</summary>
-    public static LocalRecoverySession Open(RuntimeConfiguration configuration)
+    public static LocalRecoverySession Open(WorkspaceCatalog catalog, WorkspaceKey key)
     {
-        return Open(configuration.Workspace);
-    }
-
-    /// <summary>Opens offline history using the saved workspace paths independently of listener credentials or executables.</summary>
-    public static LocalRecoverySession Open(ConfigurationStore store, SettingsDocument document)
-    {
-        return Open(store.ResolveWorkspace(document.Settings, document.FilePath).Location);
-    }
-
-    private static LocalRecoverySession Open(WorkspaceLocation configuration)
-    {
-        var workspace = new ProjectWorkspace(ProjectWorkspace.ValidateRoot(configuration.ProjectRoot), configuration.SettingsFile);
-        var store = new RecoveryStore(Guid.CreateVersion7(), configuration);
+        var (workspace, location) = catalog.Resolve(key);
+        var store = new RecoveryStore(Guid.CreateVersion7(), location);
         var patches = new PatchService(workspace, store, CancellationToken.None);
         return new(workspace, patches, store, CancellationToken.None);
+    }
+
+    /// <summary>Returns the current branch reference or detached commit, or null outside Git.</summary>
+    public async Task<string?> CurrentHeadAsync(CancellationToken token = default)
+    {
+        using var call = CancellationTokenSource.CreateLinkedTokenSource(token, _stopping);
+        return (await _workspace.CaptureRevisionAsync(call.Token)).Head;
     }
 
     /// <summary>Lists records for this project, newest first.</summary>

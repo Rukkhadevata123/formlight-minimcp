@@ -5,7 +5,7 @@ using MiniMcp.Configuration;
 
 namespace MiniMcp.Web.Components.Pages;
 
-/// <summary>Edits one revision of a v2 settings file in the current tab.</summary>
+/// <summary>Edits one revision of a v3 settings file in the current tab.</summary>
 public partial class Settings
 {
     [Inject] private IJSRuntime JS { get; set; } = null!;
@@ -27,7 +27,7 @@ public partial class Settings
     private long _openedVersion;
     private bool _busy;
 
-    private bool Dirty => _baseline is not null && _baseline != _fields;
+    private bool Dirty => _baseline is not null && !_fields.Matches(_baseline);
 
     /// <inheritdoc/>
     protected override async Task OnAfterRenderAsync(bool firstRender)

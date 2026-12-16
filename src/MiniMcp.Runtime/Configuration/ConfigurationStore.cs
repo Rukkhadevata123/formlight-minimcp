@@ -16,10 +16,10 @@ internal sealed record WorkspaceLocation(string SettingsFile, string ProjectRoot
 /// <summary>Resolved settings for one local MCP listener.</summary>
 public sealed class RuntimeConfiguration
 {
-    internal RuntimeConfiguration(WorkspaceLocation workspace, int port,
+    internal RuntimeConfiguration(WorkspaceCatalog catalog, int port,
         string bashPath, LocalCredential? credential, AccessApplication? access, ManagedTunnelSettings? tunnel)
     {
-        Workspace = workspace;
+        Catalog = catalog;
         Port = port;
         BashPath = bashPath;
         Credential = credential;
@@ -28,16 +28,16 @@ public sealed class RuntimeConfiguration
     }
 
     /// <summary>The absolute path of the settings file used to load this configuration.</summary>
-    public string SettingsFile => Workspace.SettingsFile;
+    public string SettingsFile => Catalog.SettingsFile;
 
-    /// <summary>The absolute path of the validated project directory.</summary>
-    public string ProjectRoot => Workspace.ProjectRoot;
+    /// <summary>All explicitly registered workspaces, resolved against the settings file.</summary>
+    public WorkspaceCatalog Catalog { get; }
 
     /// <summary>The configured TCP port for the loopback listener.</summary>
     public int Port { get; }
 
     /// <summary>The absolute path reserved for recovery records.</summary>
-    public string RecoveryDirectory => Workspace.RecoveryDirectory;
+    public string RecoveryDirectory => Catalog.RecoveryDirectory;
 
     /// <summary>The resolved executable used for each Bash call.</summary>
     public string BashPath { get; }
@@ -52,12 +52,11 @@ public sealed class RuntimeConfiguration
     public bool ManagedTunnelEnabled => Tunnel is not null;
 
     internal LocalCredential? Credential { get; }
-    internal WorkspaceLocation Workspace { get; }
     internal AccessApplication? Access { get; }
     internal ManagedTunnelSettings? Tunnel { get; }
 }
 
-/// <summary>Loads and validates v2 settings and the local client credential.</summary>
+/// <summary>Loads and validates v3 settings and the local client credential.</summary>
 public sealed partial class ConfigurationStore
 {
     private const int MaxConfigurationBytes = 64 * 1024;
@@ -96,64 +95,61 @@ public sealed partial class ConfigurationStore
         cancellationToken.ThrowIfCancellationRequested();
         var settingsFile = document.FilePath;
         var settings = document.Settings;
-        var (workspace, bash, access, tunnel) = ResolveSettings(settings, settingsFile);
+        var (catalog, bash, access, tunnel) = await ResolveSettingsAsync(document, cancellationToken);
         var credentialFile = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
         var credential = access is null ? await LocalCredential.LoadAsync(credentialFile, cancellationToken) : null;
-        return new RuntimeConfiguration(workspace, settings.Port, bash, credential, access, tunnel);
+        return new RuntimeConfiguration(catalog, settings.Port, bash, credential, access, tunnel);
     }
 
-    private (WorkspaceLocation Workspace, string Bash, AccessApplication? Access, ManagedTunnelSettings? Tunnel)
-        ResolveSettings(McpSettings settings, string settingsFile)
+    private async Task<(WorkspaceCatalog Catalog, string Bash, AccessApplication? Access, ManagedTunnelSettings? Tunnel)>
+        ResolveSettingsAsync(SettingsDocument document, CancellationToken token)
     {
-        var (workspace, tokenFile) = ResolveWorkspace(settings, settingsFile);
+        var (catalog, tokenFile) = await ResolveCatalogAsync(document, token);
+        var settings = document.Settings;
         var configuredBash = string.IsNullOrEmpty(settings.BashPath) ? null
-            : ResolveRelativeTo(settings.BashPath, settingsFile, "bashPath");
+            : ResolveRelativeTo(settings.BashPath, document.FilePath, "bashPath");
         var access = AccessApplication.From(settings.Authentication);
-        var tunnel = ResolveTunnel(settings.Tunnel, access, settingsFile, tokenFile);
-        return (workspace, BashExecutable.Find(configuredBash), access, tunnel);
+        var tunnel = ResolveTunnel(settings.Tunnel, access, document.FilePath, tokenFile);
+        return (catalog, BashExecutable.Find(configuredBash), access, tunnel);
     }
 
-    internal (WorkspaceLocation Location, string? TunnelCredential) ResolveWorkspace(McpSettings settings, string settingsFile)
+    /// <summary>Validates the saved workspace list for offline recovery without requiring listener credentials or Bash.</summary>
+    public async Task<WorkspaceCatalog> ResolveWorkspacesAsync(SettingsDocument document, CancellationToken token = default)
     {
+        return (await ResolveCatalogAsync(document, token)).Catalog;
+    }
+
+    private async Task<(WorkspaceCatalog Catalog, string? TokenFile)> ResolveCatalogAsync(SettingsDocument document,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var settingsFile = document.FilePath;
+        var settings = document.Settings;
         ValidateSettings(settings);
         if (!Path.IsPathFullyQualified(settingsFile))
             throw new ConfigurationException("The settings draft requires an absolute file path.");
-        var projectPath = ResolveRelativeTo(settings.ProjectRoot, settingsFile, "projectRoot");
-
-        string root;
-        try
-        {
-            root = ProjectWorkspace.ValidateRoot(projectPath);
-        }
-        catch (Exception error) when (error is WorkspaceException or IOException or UnauthorizedAccessException)
-        {
-            throw new ConfigurationException($"Cannot use the project directory '{projectPath}': {error.Message}", error);
-        }
 
         var recovery = settings.RecoveryDirectory.Length == 0 ? _paths.RecoveryDirectory
             : ResolveRelativeTo(settings.RecoveryDirectory, settingsFile, "recoveryDirectory");
-        if (ProjectWorkspace.ContainsPath(root, recovery) || ProjectWorkspace.ContainsPath(recovery, root))
-            throw new ConfigurationException("The project and recovery directories must be separate.");
+        var credential = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
+        if (ProjectWorkspace.SamePath(credential, settingsFile) || ProjectWorkspace.ContainsPath(recovery, settingsFile))
+            throw new ConfigurationException("Keep settings separate from the credential and recovery storage.");
+        var tokenFile = settings.Tunnel.Enabled ? ResolveTunnelCredentialLocation(settings.Tunnel, settingsFile, recovery) : null;
         try
         {
             ProjectWorkspace.RejectLinksInPath(recovery);
             if (File.Exists(recovery))
                 throw new ConfigurationException("recoveryDirectory must name a directory.");
+            var projects = settings.Projects.Select((project, i) => new ProjectDefinition(new(project.Id),
+                [.. project.Workspaces.Select((workspace, j) => new WorkspaceDefinition(new(workspace.Id),
+                    ResolveRelativeTo(workspace.Root, settingsFile, $"projects[{i}].workspaces[{j}].root")))]));
+            var catalog = await WorkspaceCatalog.CreateAsync(projects, settingsFile, recovery, token, tokenFile);
+            return (catalog, tokenFile);
         }
-        catch (Exception error) when (error is WorkspaceException or IOException or UnauthorizedAccessException)
+        catch (WorkspaceException error)
         {
-            throw new ConfigurationException($"Cannot use the recovery directory '{recovery}': {error.Message}", error);
+            throw new ConfigurationException(error.Message, error);
         }
-
-        var credentialFile = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
-        if (ProjectWorkspace.SamePath(credentialFile, settingsFile) || ProjectWorkspace.ContainsPath(recovery, settingsFile))
-            throw new ConfigurationException("Keep settings separate from the credential and recovery storage.");
-        if (ProjectWorkspace.ContainsPath(root, credentialFile))
-            throw new ConfigurationException("Keep the settings and local credential files outside the project root.");
-
-        var workspace = new WorkspaceLocation(settingsFile, root, recovery);
-        var tokenFile = settings.Tunnel.Enabled ? ResolveTunnelCredentialLocation(settings.Tunnel, workspace) : null;
-        return (workspace, tokenFile);
     }
 
     /// <summary>Reads editable settings and the revision required to save them.</summary>
@@ -166,11 +162,16 @@ public sealed partial class ConfigurationStore
             ProjectWorkspace.RejectLinksInPath(file);
             var bytes = await ReadOnlyFile.ReadAsync(file, MaxConfigurationBytes, cancellationToken);
             var offset = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? Encoding.UTF8.Preamble.Length : 0;
-            var settings = JsonSerializer.Deserialize<McpSettings>(bytes.AsSpan(offset), JsonOptions)
-                ?? throw new JsonException("Configuration must be a JSON object.");
-            return settings.SchemaVersion == 2
-                ? new SettingsDocument(file, settings, Convert.ToHexString(SHA256.HashData(bytes)))
-                : throw new ConfigurationException("settings.json requires an explicit schemaVersion of 2.");
+            using var json = JsonDocument.Parse(bytes.AsMemory(offset));
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schemaVersion", out var version)
+                || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number) || number != 3)
+            {
+                throw new ConfigurationException(VersionError);
+            }
+            var settings = root.Deserialize<McpSettings>(JsonOptions) ?? throw new JsonException("Configuration must be a JSON object.");
+            ValidateStructure(settings);
+            return new SettingsDocument(file, settings, Convert.ToHexString(SHA256.HashData(bytes)));
         }
         catch (Exception error) when (error is WorkspaceException or IOException or UnauthorizedAccessException or JsonException)
         {
@@ -184,10 +185,31 @@ public sealed partial class ConfigurationStore
         return path is null ? _paths.SettingsFile : Resolve(path, workingDirectory, "--config");
     }
 
+    private const string VersionError =
+        "settings.json requires schemaVersion 3. Replace v2 projectRoot with projects[].workspaces[].root. The original file is unchanged.";
+
+    private static void ValidateStructure(McpSettings settings)
+    {
+        if (settings.SchemaVersion != 3)
+            throw new ConfigurationException(VersionError);
+        if (settings.Projects.IsDefault)
+            throw new ConfigurationException("projects is required.");
+        for (var i = 0; i < settings.Projects.Length; i++)
+        {
+            var project = settings.Projects[i];
+            if (project is null || project.Workspaces.IsDefault)
+                throw new ConfigurationException($"projects[{i}].workspaces is required.");
+            for (var j = 0; j < project.Workspaces.Length; j++)
+            {
+                if (project.Workspaces[j] is null)
+                    throw new ConfigurationException($"projects[{i}].workspaces[{j}] must be a workspace.");
+            }
+        }
+    }
+
     private static void ValidateSettings(McpSettings settings)
     {
-        if (settings.SchemaVersion != 2)
-            throw new ConfigurationException("settings.json requires an explicit schemaVersion of 2.");
+        ValidateStructure(settings);
         if (settings.Port is < 1 or > 65535)
             throw new ConfigurationException("port must be between 1 and 65535.");
     }

@@ -23,13 +23,12 @@ internal static class AccessChecks
 
     internal static async Task CheckSessionsAsync(DirectoryInfo fixture, ConfigurationStore store, string file, CancellationToken token)
     {
-        var settings = new McpSettings(2, "../project", new("CloudflareAccess", Origin, "fixture", Audience),
+        var settings = new McpSettings(3, [new("default", [new("main", "../project")])], new("CloudflareAccess", Origin, "fixture", Audience),
             RecoveryDirectory: Path.Combine(fixture.FullName, "history"));
         var document = await store.SaveSettingsAsync(new(file, settings, null), token);
-        var configuration = await store.ValidateDraftAsync(document, token);
         using var rsa = RSA.Create(2048);
         var key = new RsaSecurityKey(rsa) { KeyId = "fixture" };
-        await McpWorkspaceChecks.RunAsync(fixture, configuration, token,
+        await McpWorkspaceChecks.RunAsync(fixture, store, document, token,
             http => Authenticate(http, "private-user"), new TestKeys(rsa.ExportParameters(false)),
             http => Authenticate(http, "private-other"));
 
@@ -44,7 +43,7 @@ internal static class AccessChecks
     internal static async Task RunAsync(ConfigurationStore store, string file, string project, bool managed, CancellationToken token)
     {
         var auth = new AuthenticationSettings("CloudflareAccess", Origin, "fixture", Audience);
-        var settings = new McpSettings(2, "../project", auth);
+        var settings = new McpSettings(3, [new("default", [new("main", "../project")])], auth);
         var directory = Path.GetDirectoryName(file)!;
         var marker = Path.Combine(directory, TokenName);
         if (!managed)

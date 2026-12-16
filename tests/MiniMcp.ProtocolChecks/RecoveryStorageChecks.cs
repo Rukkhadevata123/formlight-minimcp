@@ -22,7 +22,7 @@ internal static class RecoveryStorageChecks
     internal static async Task RunAsync(RuntimeConfiguration config, DirectoryInfo fixture, CancellationToken token)
     {
         CheckByteCapacity();
-        var location = config.Workspace with { RecoveryDirectory = Path.Combine(fixture.FullName, "history") };
+        var location = config.Catalog.Resolve(new("default", "main")).Location with { RecoveryDirectory = Path.Combine(fixture.FullName, "history") };
         var workspace = new ProjectWorkspace(location.ProjectRoot, location.SettingsFile);
         var store = new RecoveryStore(Guid.CreateVersion7(), location);
         var patches = new PatchService(workspace, store, CancellationToken.None);

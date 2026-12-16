@@ -26,8 +26,8 @@ internal static class PatchChecks
     internal static async Task RunAsync(McpSession client, McpRuntime runtime, RuntimeConfiguration configuration,
         Guid runId, CancellationToken token)
     {
-        var session = runtime.Recovery;
-        var root = configuration.ProjectRoot;
+        var session = runtime.RecoveryFor(new("default", "main"));
+        var root = configuration.Catalog.Targets.Single().Root;
         var source = Path.Combine(root, "source.md");
         var empty = Path.Combine(root, "empty.md");
         var rename = Path.Combine(root, "rename.md");
@@ -110,7 +110,7 @@ internal static class PatchChecks
         catch (InvalidOperationException error) when (error.Message.Contains("already been used", StringComparison.Ordinal)) { }
 
         await runtime.DisposeAsync();
-        var maintenance = LocalRecoverySession.Open(configuration);
+        var maintenance = LocalRecoverySession.Open(configuration.Catalog, new("default", "main"));
         Assert((await maintenance.ListAsync(token)).Length == 2, "A standalone maintenance session reads persistent history.");
         var redo = await maintenance.PrepareAsync(restored.ChangeId, token);
         var backup = Directory.EnumerateFiles(Path.Combine(configuration.RecoveryDirectory, restored.ChangeId.ToString("N")),

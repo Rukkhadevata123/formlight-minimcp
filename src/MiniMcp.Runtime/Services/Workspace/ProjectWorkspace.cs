@@ -5,7 +5,8 @@ using MiniMcp.Configuration;
 
 namespace MiniMcp.Services.Workspace;
 
-internal class WorkspaceException(string message) : Exception(message);
+/// <summary>A rejected workspace operation with a bounded diagnostic.</summary>
+public class WorkspaceException(string message) : Exception(message);
 internal sealed class WorkspaceConflictException(string message) : WorkspaceException(message);
 internal sealed record ReadResult(string Path, int StartLine, int EndLine, int TotalLines, bool Truncated, string Content);
 
@@ -41,6 +42,11 @@ internal sealed partial class ProjectWorkspace(string root, string settingsFile)
         if (SamePath(root, Path.GetPathRoot(root)) || SamePath(root, profile))
             throw new WorkspaceException("Choose a project directory below the filesystem root or home directory.");
 
+        foreach (var part in root.Split(Path.DirectorySeparatorChar))
+        {
+            if (PrivateNames.Contains(part) || part.StartsWith(".env", StringComparison.OrdinalIgnoreCase))
+                throw new WorkspaceException("Private directories cannot be registered as workspaces.");
+        }
         RejectLinksInPath(root);
         return root;
     }

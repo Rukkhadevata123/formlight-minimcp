@@ -106,21 +106,22 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
 
     await File.WriteAllTextAsync(settings, """
         {
-          "schemaVersion": 2,
-          "projectRoot": "../project",
+          "schemaVersion": 3,
+          "projects": [{"id":"default","workspaces":[{"id":"main","root":"../project"}]}],
           "port": 8000,
           "authentication": { "mode": "Local" }
         }
         """, cancellationToken);
 
-    var configuration = await new ConfigurationStore(paths)
-        .LoadAsync("local.json", config, cancellationToken: cancellationToken);
+    var store = new ConfigurationStore(paths);
+    var configuration = await store.LoadAsync("local.json", config, cancellationToken: cancellationToken);
     Assert(configuration.RecoveryDirectory == paths.RecoveryDirectory, "Recovery defaults to the user's state directory.");
     if (group == "mcp_sessions")
     {
-        await McpWorkspaceChecks.RunAsync(fixture.CreateSubdirectory("local"), configuration, cancellationToken,
+        await McpWorkspaceChecks.RunAsync(fixture.CreateSubdirectory("local"), store,
+            await store.ReadSettingsAsync(settings, config, cancellationToken), cancellationToken,
             http => http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", credential));
-        await AccessChecks.CheckSessionsAsync(fixture.CreateSubdirectory("access"), new ConfigurationStore(paths),
+        await AccessChecks.CheckSessionsAsync(fixture.CreateSubdirectory("access"), store,
             Path.Combine(config, "access.json"), cancellationToken);
         return;
     }
@@ -141,7 +142,7 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
     }
     if (group == "patch_faults")
     {
-        await PatchFaultChecks.RunAsync(configuration, cancellationToken);
+        await PatchFaultChecks.RunAsync(configuration.Catalog.Resolve(new("default", "main")).Location, cancellationToken);
         await RecoveryStorageChecks.RunAsync(configuration, fixture.CreateSubdirectory("storage-checks"), cancellationToken);
         return;
     }

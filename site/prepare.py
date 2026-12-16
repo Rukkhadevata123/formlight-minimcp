@@ -24,9 +24,9 @@ DOCUMENT_METADATA = {
     },
     "docs/configuration.md": {
         "title": "配置说明",
-        "description": "查阅 settings.json 的存放位置、字段含义、默认值和认证方式。",
+        "description": "登记多项目和 Git worktree，查看 settings.json 字段与 v2 改写示例。",
         "category": ["核心指南"],
-        "tags": ["配置", "v2 Schema", "local-mcp-token"],
+        "tags": ["配置", "v3 Schema", "local-mcp-token"],
         "share_image": "docs/images/settings.png",
     },
     "docs/cloudflare.md": {

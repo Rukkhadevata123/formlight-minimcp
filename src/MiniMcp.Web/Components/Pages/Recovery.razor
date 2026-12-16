@@ -8,7 +8,25 @@
         <h1>修改记录与恢复</h1>
         <button class="secondary" disabled="@(_loading || _writing)" @onclick="ReloadAsync">重新载入记录</button>
     </div>
-    <p class="muted">@(_scope.Status == RuntimeStatus.Running ? "当前运行的项目" : "已保存配置的项目") <code>@_project</code></p>
+    @if (!_targets.IsEmpty)
+    {
+        <section class="panel">
+            <label class="workspace-picker">
+                @(_scope.Status == RuntimeStatus.Running ? "当前运行的项目与工作区" : "已保存配置的项目与工作区")
+                <select id="recovery-workspace" value="@_key.ToString()" @onchange="SelectWorkspace" disabled="@(_loading || _writing)">
+                    @if (_key == default) { <option value="/">请选择工作区</option> }
+                    @foreach (var target in _targets)
+                    {
+                        <option value="@target.Key.ToString()">@target.Key</option>
+                    }
+                </select>
+            </label>
+            @if (_project is not null)
+            {
+                <div class="value-line"><code id="recovery-root">@_project</code><span class="workspace-head">@WorkspaceList.Reference(_head)</span></div>
+            }
+        </section>
+    }
     @if (_result is not null)
     {
         <p class="panel" role="status" id="restore-result">@_result
@@ -20,7 +38,7 @@
             <h2>补丁记录</h2>
             @if (_records.IsEmpty && !_loading && _loadError is null)
             {
-                <p>此项目暂无补丁记录。</p>
+                <p>此工作区暂无补丁记录。</p>
             }
             @foreach (var row in _records)
             {

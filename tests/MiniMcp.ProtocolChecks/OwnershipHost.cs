@@ -69,7 +69,8 @@ internal sealed class OwnershipHost : IAsyncDisposable
         var token = deadline.Token;
         var store = new ConfigurationStore();
         var document = await store.ReadSettingsAsync(file, Path.GetDirectoryName(file)!, token);
-        var location = store.ResolveWorkspace(document.Settings, document.FilePath).Location;
+        var catalog = await store.ResolveWorkspacesAsync(document, token);
+        var location = catalog.Resolve(new("plain", "first")).Location;
         // Only the temporary ownership fixture may run these fixed write scenarios.
         var fixture = new FileInfo(file).Directory?.Parent;
         if (fixture?.Name != "ownership" || fixture.Parent?.Name.StartsWith("minimcp-protocol-", StringComparison.Ordinal) != true
@@ -78,8 +79,6 @@ internal sealed class OwnershipHost : IAsyncDisposable
         {
             return 2;
         }
-        var catalog = await WorkspaceCatalog.CreateAsync([new(Repo, [new(First, location.ProjectRoot)])],
-            file, location.RecoveryDirectory, token);
         var installed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var runtime = new ExecutionRuntime(catalog, BashExecutable.Find(null), 1, TimeSpan.FromMinutes(1),
@@ -90,7 +89,7 @@ internal sealed class OwnershipHost : IAsyncDisposable
                 installed.SetResult();
                 return release.Task.WaitAsync(token);
             });
-        var session = await runtime.OpenAsync(Repo, First, new("fixture"), SessionAccess.Bash | SessionAccess.Patch, token);
+        var session = await runtime.OpenAsync(Plain, First, new("fixture"), SessionAccess.Bash | SessionAccess.Patch, token);
 
         if (scenario == "shell")
         {

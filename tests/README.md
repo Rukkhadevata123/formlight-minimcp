@@ -16,9 +16,9 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build
 dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter patch_faults
 ```
 
-所有检查都使用独立的临时目录，按需创建项目、v2 配置、凭据与恢复目录，不接触用户的 MiniMcp 配置。`read_file`、`mcp_sessions`、`bash`、`apply_patch`、`access` 和 `tunnel` 使用官方 MCP SDK 客户端通过真实 HTTP 往返验证，协商协议版本为 `2026-07-28`。
+所有检查都使用独立的临时目录，按需创建项目、v3 配置、凭据与恢复目录，不接触用户的 MiniMcp 配置。`read_file`、`mcp_sessions`、`bash`、`apply_patch`、`access` 和 `tunnel` 使用官方 MCP SDK 客户端通过真实 HTTP 往返验证，协商协议版本为 `2026-07-28`。
 
-`sessions`、`execution`、`workspace_patches`、`ownership` 和 `mcp_sessions` 需要能从 `PATH` 调用 Git。各组独立创建临时仓库、两个关联 worktree 和一个普通目录。现有 v2 配置映射到 `default/main`，多项目用内存清单验证。
+`sessions`、`execution`、`workspace_patches`、`ownership` 和 `mcp_sessions` 需要能从 `PATH` 调用 Git。各组独立创建临时仓库、两个关联 worktree 和一个普通目录。`mcp_sessions` 将清单写入实际的 v3 配置，重新加载后使用两个 SDK 客户端访问同一端点。
 
 单独运行 `--filter execution` 可重放 `ExecutionScript.cs` 中读取断言、选择预设命令的场景。`ExecutionChecks.cs` 用标记文件控制两个 worktree 的完成顺序。`--filter workspace_patches` 重放读取、预演、提交、运行测试和核对记录的流程。`WorkspacePatchChecks.cs` 另从本机宿主确认反向补丁，核对两边的 Git 状态、文件字节和备份。测试无需模型、HTTP 服务或隧道。
 
@@ -35,13 +35,13 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter mcp_ses
 | `--filter` | 覆盖范围 |
 | --- | --- |
 | `read_file` | 真实 HTTP 本机 Bearer 认证、Host 与 Origin 校验、六工具发现、指定行范围读取及工具错误后的继续调用 |
-| `mcp_sessions` | 跨项目和双 worktree 同端点并行、参数清单、身份及对话错配、旧调用拒绝、C# 与 SDK 结果对照、换客户端续用和重启失效 |
+| `mcp_sessions` | 跨项目和双 worktree 同端点并行、参数清单、身份及对话错配、旧调用拒绝、C# 与 SDK 结果对照、双客户端并发、换客户端续用和同名工作区换目录后重启失效 |
 | `sessions` | 两个 worktree 和一个普通目录的四会话并发读取，项目、工作区、身份与对话校验，容量、空闲过期、取消、关闭与重启隔离 |
 | `execution` | 只读权限、同名工具乱序完成、跨工作区并行与同目录排队、按调用取消、目录替换与 Git 分支或 detached HEAD 变化、启动失败、非零退出、双流截断、超时和进程清理 |
 | `workspace_patches` | Bash 与补丁分别授权、同目录排队取消、双 worktree 修改同一行与单侧恢复、工作区归属与旧记录拒绝、安装前后取消、清单更新失败、回滚冲突、观察者异常与停服收尾 |
 | `ownership` | 跨进程写入互斥、只读接入、离线确认、目录改名、双 worktree 并行、启动失败回滚、停服收尾、强制退出后检查子进程与未决记录、重新取得写入权 |
 | `bash` | Git 与文本搜索、工作目录校验、双流截断、超时、客户端取消、停服及子进程组 / Job Object 清理 |
-| `configuration` | v2 路径解析、SHA-256 文件修订、并发保存冲突与无效草稿校验 |
+| `configuration` | v3 路径与凭据边界、ID 和目录冲突、Git 归属与无效 worktree、旧格式拒绝、修订冲突、不同端口下的写入互斥 |
 | `apply_patch` | SDK 补丁预演与提交、UTF-8 BOM / 行尾 / Linux 权限字节核对、移动与删除，以及恢复前文件或备份变化检测 |
 | `patch_faults` | 备份与安装中断、回滚、最终清单替换前后故障；恢复目录链接（junction / symlink）、槽位与字节配额保护 |
 | `access` | 本地签名的 Cloudflare Access JWT 断言、JWKS 公钥校验、错误凭据拒绝与管理路由隔离 |
@@ -74,7 +74,7 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -SettingsRecovery
 | `-ManagedTunnel` | 双标签页验证受管隧道的独立启停与故障重试，按同一 `RunId` 查看警告和错误，检查导出日志保留连接摘要并省略原文 |
 | `-PortConflict` | 真实占用端口触发启动失败，经故障详情按 `RunId` 查看日志并返回概览重试恢复 |
 | `-CleanupFault` | 注入首次清理失败，验证“清理未完成”状态、按 `RunId` 排障及执行残留资源清理后再启动 |
-| `-SettingsRecovery` | 验证双标签页草稿修订冲突、离页保护、配置下载、重启应用新项目，以及 360px 窄屏下的完整反向 diff 阅读与显式确认恢复 |
+| `-SettingsRecovery` | 验证项目和工作区增删、分支展示、双标签页修订冲突、离页保护、配置下载、待重启差异、切换恢复对象、重启使旧会话失效，以及 360px 窄屏下的完整反向 diff 阅读与显式确认恢复 |
 
 验收 Release 发布包（除 `-CleanupFault` 使用专用测试宿主外）时，可传入 `-Configuration Release` 与解压后的 `-PublishedWebPath`：
 

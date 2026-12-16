@@ -1,13 +1,21 @@
+using System.Collections.Immutable;
+
 namespace MiniMcp.Configuration;
 
-/// <summary>Editable v2 settings. Paths retain their spelling relative to the selected file.</summary>
+/// <summary>A registered directory, relative to the settings file or absolute.</summary>
+public sealed record WorkspaceSettings(string Id, string Root);
+
+/// <summary>A named collection of workspaces.</summary>
+public sealed record ProjectSettings(string Id, ImmutableArray<WorkspaceSettings> Workspaces);
+
+/// <summary>Editable v3 settings. Paths retain their spelling relative to the selected file.</summary>
 /// <param name="SchemaVersion">The explicit configuration schema version.</param>
-/// <param name="ProjectRoot">The project directory.</param>
+/// <param name="Projects">The projects explicitly exposed by this listener.</param>
 /// <param name="Authentication">Client authentication for the MCP listener.</param>
 /// <param name="Port">The MCP listener port.</param>
 /// <param name="BashPath">An optional path to Bash; an empty value selects automatic discovery.</param>
 /// <param name="RecoveryDirectory">An override for the user's default recovery directory.</param>
-public sealed record McpSettings(int SchemaVersion, string ProjectRoot, AuthenticationSettings Authentication,
+public sealed record McpSettings(int SchemaVersion, ImmutableArray<ProjectSettings> Projects, AuthenticationSettings Authentication,
     int Port = 8000, string? BashPath = null, string RecoveryDirectory = "")
 {
     /// <summary>Managed tunnel settings, disabled by default.</summary>

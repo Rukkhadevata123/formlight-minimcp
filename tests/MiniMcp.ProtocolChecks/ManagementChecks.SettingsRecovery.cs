@@ -1,6 +1,8 @@
 using MiniMcp;
 using MiniMcp.Configuration;
 using MiniMcp.Recovery;
+using MiniMcp.Services.Patching;
+using MiniMcp.Services.Workspace;
 using MiniMcp.Web;
 using static Check;
 
@@ -18,13 +20,13 @@ internal static partial class ManagementChecks
         Assert(fresh.Revision is null && !File.Exists(otherFile) && controller.SelectedFile == file,
             "Opening a missing draft neither creates it nor changes the selected file.");
 
-        var draft = fresh with { Settings = original.Settings with { ProjectRoot = secondProject } };
+        var draft = fresh with { Settings = original.Settings with { Projects = [new("default", [new("main", secondProject)])] } };
         var preview = await controller.CheckDraftAsync(draft, token);
-        Assert(preview.ProjectRoot == secondProject && !File.Exists(otherFile), "Checking a draft has no disk side effect.");
+        Assert(preview.Workspaces.Single().Root == secondProject && !File.Exists(otherFile), "Checking a draft has no disk side effect.");
         await controller.StartRunAsync(null);
         var active = controller.Snapshot;
         var live = await SessionAsync(RecoveryScope.From(active));
-        Assert(live.ProjectRoot == active.Target!.ProjectRoot, "History uses the live runtime's project.");
+        Assert(live.ProjectRoot == active.Target!.Workspaces.Single().Root, "History uses the live runtime's project.");
 
         await controller.SaveDraftAsync(draft, active.SettingsVersion, token);
         var pending = controller.Snapshot;
@@ -42,18 +44,33 @@ internal static partial class ManagementChecks
 
         await controller.StopRunAsync(active.RunId);
         var stopped = RecoveryScope.From(controller.Snapshot);
+        var key = new WorkspaceKey("default", "main");
+        var catalog = await store.ResolveWorkspacesAsync(draft, token);
+        var (workspace, location) = catalog.Resolve(key);
+        var patches = new PatchService(workspace, new RecoveryStore(Guid.CreateVersion7(), location), CancellationToken.None);
+        var written = await patches.ApplyAsync("*** Begin Patch\n*** Add File: review.txt\n+original\n*** End Patch", false, token);
         var maintenance = await SessionAsync(stopped);
         Assert(maintenance.ProjectRoot == secondProject && ReferenceEquals(maintenance, await SessionAsync(stopped)),
             "Stopped tabs share one maintenance session for the saved project.");
+        var review = await maintenance.PrepareAsync(written.Commit!.ChangeId, token);
         await File.AppendAllTextAsync(otherFile, "\n", token);
         Assert(!ReferenceEquals(maintenance, await SessionAsync(stopped)), "An external revision invalidates offline preparations.");
+        try
+        {
+            await controller.WithRecoveryAsync(stopped, key, (session, ct) => session.RestoreAsync(review, ct), token);
+            throw new IOException("A review survived a change of the saved revision.");
+        }
+        catch (InvalidOperationException) { }
+        Assert(await File.ReadAllTextAsync(Path.Combine(secondProject, "review.txt"), token) == "original\n",
+            "A stale offline confirmation leaves the disk unchanged.");
 
         var invalidBash = draft.Settings with { BashPath = "../missing-bash" };
         await File.WriteAllBytesAsync(otherFile, ConfigurationStore.ExportSettings(invalidBash), token);
         Assert((await SessionAsync(stopped)).ProjectRoot == secondProject, "Offline history works without the listener's shell.");
         await File.WriteAllBytesAsync(otherFile, ConfigurationStore.ExportSettings(draft.Settings), token);
+        var beforeStart = await (await SessionAsync(stopped)).PrepareAsync(written.Commit.ChangeId, token);
         await controller.StartRunAsync(active.RunId);
-        Assert(controller.Snapshot.RunId != active.RunId && controller.Snapshot.Target!.ProjectRoot == secondProject
+        Assert(controller.Snapshot.RunId != active.RunId && controller.Snapshot.Target!.Workspaces.Single().Root == secondProject
             && controller.Snapshot.PendingChanges.IsEmpty, "The new run applies the selected file.");
         try
         {
@@ -61,10 +78,18 @@ internal static partial class ManagementChecks
             throw new IOException("An obsolete offline scope was accepted after start.");
         }
         catch (InvalidOperationException) { }
+        try
+        {
+            await controller.WithRecoveryAsync(RecoveryScope.From(controller.Snapshot), key,
+                (session, ct) => session.RestoreAsync(beforeStart, ct), token);
+            throw new IOException("The new runtime accepted a confirmation from offline maintenance.");
+        }
+        catch (InvalidOperationException) { }
+        Assert(File.Exists(Path.Combine(secondProject, "review.txt")), "Restart invalidated the confirmation without writing.");
 
         Task<LocalRecoverySession> SessionAsync(RecoveryScope scope)
         {
-            return controller.WithRecoveryAsync(scope, (session, _) => Task.FromResult(session), token);
+            return controller.WithRecoveryAsync(scope, new("default", "main"), (session, _) => Task.FromResult(session), token);
         }
     }
 }

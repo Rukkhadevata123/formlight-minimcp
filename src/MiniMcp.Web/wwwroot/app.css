@@ -130,8 +130,12 @@ dd code, .value-line code { font-size: 13px; }
     gap: .5rem; padding: .18rem .6rem; border-radius: 6px; font-size: 13px;
     border: 1px solid var(--line, var(--border)); background: var(--tint, var(--subtle));
 }
-.project { margin-top: .85rem; }
-.project code { font-size: 1rem; font-weight: 600; }
+.workspace-list { list-style: none; padding: 0; margin: .6rem 0 1rem; }
+.workspace-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: .55rem 1rem; align-items: center; padding: .65rem 0; }
+.workspace-list li + li { border-top: 1px solid var(--border); }
+.workspace-list .value-line { min-width: 0; overflow-wrap: anywhere; }
+.workspace-list code { flex: 1 1 12rem; }
+.workspace-head { font: 13px var(--mono); color: var(--accent); background: var(--accent-soft); padding: .15rem .45rem; border-radius: 5px; }
 .account {
     display: flex; flex-wrap: wrap; gap: .55rem 1.6rem;
     margin-top: 1rem; padding-top: .85rem; border-top: 1px solid var(--border); color: var(--muted);
@@ -256,6 +260,23 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; cursor: pointer; 
 .logs li:has(:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-border); }
 
 /* Settings and recovery */
+.project-editor legend { float: left; font-weight: 650; padding: 0; }
+.project-editor > p { clear: both; padding-top: .5rem; }
+.project-entry { margin: .8rem 0; padding: 1rem; background: var(--subtle); border: 1px solid var(--border); border-radius: 9px; }
+.project-header, .workspace-entry { display: grid; gap: .85rem; align-items: end; }
+.project-header { grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid var(--border); padding-bottom: .85rem; }
+.workspace-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; margin-top: .85rem; }
+.project-editor label, .workspace-picker { display: grid; gap: .35rem; min-width: 0; }
+.project-editor input, .workspace-picker select { width: 100%; min-width: 0; font: 14px var(--mono); }
+.project-editor .project-id { max-width: 23rem; }
+.add-workspace { margin-top: .85rem; }
+.workspace-picker { margin: 0 0 .75rem; }
+@media (max-width: 760px) {
+    .project-header, .workspace-entry, .workspace-list li { grid-template-columns: minmax(0, 1fr); }
+    .project-entry { padding: .8rem; }
+    .workspace-entry { padding-bottom: .85rem; border-bottom: 1px solid var(--border); }
+    .project-editor button { justify-self: start; }
+}
 .settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .settings-fields legend, .settings-label { font-size: 16px; font-weight: 650; padding: 0; }
 .settings-fields legend { float: left; grid-column: 1 / -1; }
@@ -337,7 +358,6 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; cursor: pointer; 
     .log-tools { gap: .6rem; }
     button.compact { min-height: 36px; }
     dl { column-gap: .75rem; }
-    .project .muted { flex-basis: 100%; }
     .rail nav svg { display: none; }
 }
 @media (max-width: 380px) {

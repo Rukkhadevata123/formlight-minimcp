@@ -1,0 +1,29 @@
+@using MiniMcp.Services.Workspace
+
+<ul class="workspace-list">
+    @foreach (var target in Targets)
+    {
+        <li @key="target.Key">
+            <div class="value-line">
+                <strong>@target.Key</strong>
+                <span class="workspace-head">@Reference(target.Head)</span>
+            </div>
+            <div class="value-line">
+                <code>@target.Root</code>
+                <CopyButton Text="@target.Root" Label="复制路径" />
+            </div>
+        </li>
+    }
+</ul>
+
+@code {
+    /// <summary>The local, validated directories for this view.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<WorkspaceTarget> Targets { get; set; } = [];
+
+    internal static string Reference(string? head)
+    {
+        const string prefix = "refs/heads/";
+        return head is null ? "普通目录" : head.StartsWith(prefix, StringComparison.Ordinal)
+            ? head[prefix.Length..] : $"detached HEAD · {head}";
+    }
+}

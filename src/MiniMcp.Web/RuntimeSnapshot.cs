@@ -4,17 +4,18 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Connections;
 using MiniMcp.Configuration;
 using MiniMcp.Services.Processes;
+using MiniMcp.Services.Workspace;
 
 namespace MiniMcp.Web;
 
 internal enum RuntimeStatus { Stopped, Starting, Running, Stopping, StartFailed, CleanupRequired }
 
-internal sealed record RunTarget(string ProjectRoot, Uri Endpoint, string AuthenticationMode, Uri? PublicEndpoint,
+internal sealed record RunTarget(ImmutableArray<WorkspaceTarget> Workspaces, Uri Endpoint, string AuthenticationMode, Uri? PublicEndpoint,
     string BashPath, string RecoveryDirectory, bool ManagedTunnelEnabled)
 {
     internal static RunTarget From(RuntimeConfiguration configuration)
     {
-        return new(configuration.ProjectRoot, new Uri($"http://127.0.0.1:{configuration.Port}/mcp"), configuration.AuthenticationMode,
+        return new(configuration.Catalog.Targets, new Uri($"http://127.0.0.1:{configuration.Port}/mcp"), configuration.AuthenticationMode,
             configuration.PublicEndpoint, configuration.BashPath, configuration.RecoveryDirectory, configuration.ManagedTunnelEnabled);
     }
 }
@@ -50,10 +51,12 @@ internal sealed record RuntimeSnapshot(RuntimeStatus Status = RuntimeStatus.Stop
         // JSON and OS exception messages may echo arbitrary input. Only emit known diagnostic text.
         for (var cause = error; cause is not null; cause = cause.InnerException)
         {
+            if (cause is WorkspaceBusyException busy)
+                return $"工作区 {busy.Key} 已被其他写入者占用。请检查其他实例及残留子进程。";
             if (cause is AddressInUseException or SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse })
                 return $"本机端口 {target?.Endpoint.Port} 已被占用。释放端口或修改配置后可重试启动。";
             if (cause is JsonException)
-                return "settings.json 的格式或字段无效，请检查 v2 配置。";
+                return "settings.json 的格式或字段无效，请检查 v3 配置。";
         }
 
         if (error is not ConfigurationException)
@@ -67,7 +70,7 @@ internal sealed record RuntimeSnapshot(RuntimeStatus Status = RuntimeStatus.Stop
 
         return message switch
         {
-            _ when Starts("Cannot use the project directory") => "项目目录不可用，请检查 projectRoot 及目录权限。",
+            _ when Starts("projects") => message,
             _ when Starts("bashPath") || Starts("Cannot locate Bash") => "未找到可执行的 Bash，请检查 bashPath。",
             _ when Starts("Cannot load") => "无法读取 settings.json，请检查文件路径和权限。",
             _ when Starts("Cannot locate cloudflared") => "未找到可执行的 cloudflared，请检查 tunnel.executablePath。",
@@ -75,8 +78,8 @@ internal sealed record RuntimeSnapshot(RuntimeStatus Status = RuntimeStatus.Stop
             _ when message.Contains("credential", StringComparison.OrdinalIgnoreCase) || message.Contains("token", StringComparison.OrdinalIgnoreCase)
                 => "认证凭据无效，请检查所选接入方式的凭据文件、内容和权限。",
             "port must be between 1 and 65535." => "port 必须在 1 到 65535 之间。",
-            "settings.json requires an explicit schemaVersion of 2." => "settings.json 必须使用 schemaVersion 2。",
-            _ => "运行配置校验失败，请使用 minimcp check 检查已保存的 v2 配置。"
+            _ when Starts("settings.json requires schemaVersion") => "请使用 schemaVersion 3，将旧版 projectRoot 改写为 projects[].workspaces[].root。原文件已保留。",
+            _ => "运行配置校验失败，请使用 minimcp check 检查已保存的 v3 配置。"
         };
     }
 }

@@ -92,8 +92,8 @@ jobs:
           test -s index.html
           test -s tools.svg
           grep -Fq 'src="./tools.svg"' index.html
-          # The three diagram links must still land on the parameter tables.
-          for anchor in read-file bash apply-patch; do
+          # Every tool link must land on its own section in the usage guide.
+          for anchor in read-file bash apply-patch list-projects open-session close-session; do
             grep -Fq "href=\"./docs/usage.html#$anchor\"" index.html
             grep -Fq "id=\"$anchor\"" docs/usage.html
           done
@@ -104,7 +104,18 @@ jobs:
           grep -Fq "<loc>${base}docs/usage.html</loc>" sitemap.xml
           jq -e 'any(.documents[]; .title == "使用指南")' search-index.json
           test -s docs/images/overview.png
-          jq -e '.schemaVersion == 2' examples/settings.local.json
+          for example in examples/settings.local.json examples/settings.cloudflare.json; do
+            jq -e '
+              .schemaVersion == 3 and (has("projectRoot") | not)
+              and (.projects | type == "array" and length > 0)
+              and all(.projects[];
+                (.id | type == "string" and length > 0)
+                and (.workspaces | type == "array" and length > 0)
+                and all(.workspaces[];
+                  (.id | type == "string" and length > 0)
+                  and (.root | type == "string" and length > 0)))
+            ' "$example"
+          done
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

@@ -26,7 +26,7 @@ Get-FileHash .\minimcp-win-x64.zip -Algorithm SHA256
 Expand-Archive .\minimcp-win-x64.zip -DestinationPath C:\MiniMcp
 ```
 
-1. 在 `%LOCALAPPDATA%\MiniMcp\` 创建 v2 `settings.json`。将 `projectRoot` 指向已有项目；若沿用示例中的 `./my-project`，先在配置目录下创建 `my-project`。在同目录生成 `local-mcp-token`。参见[配置说明](configuration.md)与[本机配置示例](../examples/settings.local.json)。
+1. 在 `%LOCALAPPDATA%\MiniMcp\` 创建 v3 `settings.json`。将 `projects[].workspaces[].root` 指向已有项目；若沿用示例中的 `./my-project`，先在配置目录下创建 `my-project`。在同目录生成 `local-mcp-token`。参见[配置说明](configuration.md)与[本机配置示例](../examples/settings.local.json)。
 
    ```powershell
    $cfgDir = Join-Path $env:LOCALAPPDATA 'MiniMcp'

@@ -8,11 +8,26 @@ internal static class GitWorktree
 {
     internal static async Task<string> CommonDirectoryAsync(string root, CancellationToken token)
     {
-        var result = await QueryAsync(root, token, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir");
+        var result = await QueryAsync(root, token, "rev-parse", "--path-format=absolute", "--show-toplevel",
+            "--git-common-dir", "--absolute-git-dir");
         var lines = result.StandardOutput.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
-        return result.ExitStatus.ExitCode == 0 && lines.Length == 2 && Path.IsPathFullyQualified(lines[0])
-            && ProjectWorkspace.SamePath(Path.GetFullPath(lines[0]), root) && Path.IsPathFullyQualified(lines[1])
-            ? Path.GetFullPath(lines[1]) : throw new WorkspaceException("Expected a Git worktree root.");
+        if (result.ExitStatus.ExitCode != 0 || lines.Length != 3 || !lines.All(Path.IsPathFullyQualified)
+            || !ProjectWorkspace.SamePath(Path.GetFullPath(lines[0]), root))
+        {
+            throw new WorkspaceException("Expected a Git worktree root.");
+        }
+
+        var common = Path.GetFullPath(lines[1]);
+        var admin = Path.GetFullPath(lines[2]);
+        if (!ProjectWorkspace.SamePath(common, admin))
+        {
+            // A copied .git file can make --show-toplevel report a directory that shares another worktree's index.
+            var bytes = await ReadOnlyFile.ReadAsync(Path.Combine(admin, "gitdir"), 64 * 1024, token);
+            var backlink = ProjectWorkspace.Utf8.GetString(bytes).TrimEnd('\r', '\n');
+            if (!ProjectWorkspace.SamePath(Path.GetFullPath(backlink, admin), Path.Combine(root, ".git")))
+                throw new WorkspaceException("The linked worktree belongs to another directory. Check git worktree list.");
+        }
+        return common;
     }
 
     internal static async Task<string?> HeadAsync(string root, CancellationToken token)

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using MiniMcp.Configuration;
 
@@ -6,7 +7,7 @@ namespace MiniMcp.Web.Components.Pages;
 // Browser inputs stay editable even while the port is blank or otherwise invalid.
 internal sealed record SettingsFields
 {
-    internal string Project { get; set; } = "";
+    internal ImmutableArray<ProjectSettings> Projects { get; set; } = [];
     internal string Port { get; set; } = "";
     internal string Mode { get; set; } = "Local";
     internal string? Origin { get; set; }
@@ -22,7 +23,7 @@ internal sealed record SettingsFields
     {
         return new()
         {
-            Project = settings.ProjectRoot,
+            Projects = settings.Projects,
             Port = settings.Port.ToString(CultureInfo.InvariantCulture),
             Mode = settings.Authentication.Mode,
             Origin = settings.Authentication.PublicOrigin,
@@ -40,9 +41,17 @@ internal sealed record SettingsFields
     {
         var port = int.TryParse(Port, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed is >= 1 and <= 65535
             ? parsed : throw new ConfigurationException("端口必须是 1 到 65535 之间的整数。");
-        return new(2, Project, new(Mode, Origin, Team, Audience), port, Bash, Recovery)
+        return new(3, Projects, new(Mode, Origin, Team, Audience), port, Bash, Recovery)
         {
             Tunnel = new(Mode == "CloudflareAccess" && Tunnel, Executable, TokenPath)
         };
+    }
+
+    internal bool Matches(SettingsFields? other)
+    {
+        return other is not null && this == (other with { Projects = Projects })
+            && Projects.Length == other.Projects.Length
+            && Projects.Zip(other.Projects).All(pair => pair.First.Id == pair.Second.Id
+                && pair.First.Workspaces.SequenceEqual(pair.Second.Workspaces));
     }
 }

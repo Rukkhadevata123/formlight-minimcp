@@ -3,8 +3,9 @@
 ## 1. 配置校验或启动失败
 
 - **先运行配置检查**：执行 `minimcp check --config <settings.json>`（或在管理页**设置**点击**检查草稿与本机依赖**）。
-- **v2 Schema 与严格 JSON**：`settings.json` 必须显式包含 `"schemaVersion": 2`，单文件不超过 64 KiB，字段名与 `authentication.mode`（`Local` / `CloudflareAccess`）区分大小写，拒绝未知字段、重复键和错误类型。
-- **相对路径与链接限制**：`settings.json` 内的相对路径以该配置文件所在目录为基准，不会展开 `~` 或环境变量。`projectRoot` 不能是文件系统根目录或用户主目录，不能与 `recoveryDirectory` 相互包含；所有配置、凭据、项目与恢复路径均拒绝符号链接和 Windows junction。
+- **v3 Schema 与严格 JSON**：`settings.json` 必须显式包含 `"schemaVersion": 3`，单文件不超过 64 KiB，字段名与 `authentication.mode`（`Local` / `CloudflareAccess`）区分大小写，拒绝未知字段、重复键和错误类型。
+- **相对路径与链接限制**：`settings.json` 内的相对路径以该配置文件所在目录为基准，不会展开 `~` 或环境变量。`projects[].workspaces[].root` 不能是文件系统根目录或用户主目录，不能与 `recoveryDirectory` 相互包含；所有配置、凭据、项目与恢复路径均拒绝符号链接和 Windows junction。
+- **旧配置或工作区校验失败**。按[配置说明](configuration.md)将 v2 的 `projectRoot` 改写为 v3 清单。报错里的数组下标从 0 开始。检查目录是否重叠，使用 `git worktree list` 确认关联目录仍然有效。
 - **`local-mcp-token` 报错**：
   - 确认文件位于所选 `settings.json` 的**同目录**，名称严格为 `local-mcp-token`，且内容恰好为 64 个十六进制字符（32 字节随机值）。
   - 在 Linux 上，如果文件权限对同组或其他用户开放，请运行 `chmod 600 <path>/local-mcp-token`。
@@ -14,6 +15,7 @@
 
 ## 2. 端口占用、启动失败与残留资源清理
 
+- **工作区已被占用**。检查同一账号下的其他运行实例和上一次 Bash 留下的进程。先核对未决记录和磁盘状态，再尝试接管。
 - **端口已被占用**：如果终端里已用 CLI 启动了同一配置，或其他程序占用了配置端口，启动会失败。请先退出占用端口的进程，或在**设置**页更换监听端口后保存。
 - **在网页管理端快速定位原因**：
   1. 启动失败时，页面会留在**概览**并展开**故障详情**面板，直接显示错误信息和本次失败会话的最近日志。

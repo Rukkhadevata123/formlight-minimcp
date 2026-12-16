@@ -18,10 +18,6 @@ internal sealed partial class RecoveryStore
     internal Guid RunId { get; }
     internal string ProjectRoot => _configuration.ProjectRoot;
 
-    internal RecoveryStore(Guid runId, RuntimeConfiguration configuration, Func<RecoveryPreparationStage, RecoveryDraft, Task>? checkpoint = null,
-        Func<RecoveryManifestReplacementStage, string, Task>? replacementCheckpoint = null)
-        : this(runId, configuration.Workspace, checkpoint, replacementCheckpoint) { }
-
     internal RecoveryStore(Guid runId, WorkspaceLocation configuration, Func<RecoveryPreparationStage, RecoveryDraft, Task>? checkpoint = null,
         Func<RecoveryManifestReplacementStage, string, Task>? replacementCheckpoint = null)
     {

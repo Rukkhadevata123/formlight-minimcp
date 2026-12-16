@@ -1,6 +1,6 @@
 # 配置说明
 
-MiniMcp 使用单一的 v2 JSON 文件 `settings.json` 保存项目目录、监听端口、认证方式、受管隧道、Bash 路径与恢复目录。CLI 与 Blazor 管理页共用同一套读取、校验和保存逻辑。
+MiniMcp 使用一份 v3 JSON 文件 `settings.json` 保存项目和工作区清单、监听端口、认证方式、受管隧道、Bash 路径与恢复目录。CLI 与 Blazor 管理页共用同一套读取、校验和保存逻辑。
 
 ## 默认文件位置
 
@@ -15,14 +15,20 @@ MiniMcp 使用单一的 v2 JSON 文件 `settings.json` 保存项目目录、监�
 - 传入 `--config <path>` 可选用任意位置的配置文件；`--config` 本身若是相对路径，按启动命令时的**当前工作目录**解析。
 - `settings.json` 内部填写的所有相对路径，均按 **`settings.json` 所在目录**解析。JSON 不展开 `~`、环境变量或 shell 表达式；Windows 路径中的反斜杠需转义为 `\\`，或直接使用正斜杠 `/`。
 
-## v2 配置结构与字段
+## 从 v2 改写单项目配置
+
+先保留旧文件副本，将 `schemaVersion` 改为 `3`，删除顶层 `projectRoot`，将原目录写到下面示例的 `projects[0].workspaces[0].root`。端口、认证、隧道、Bash 和恢复目录沿用原值。若另存到不同目录，请重新核对相对路径和本机凭据位置。程序拒绝直接加载旧文件，不自动迁移。恢复清单仍单独使用格式 2。
+
+## v3 配置结构与字段
 
 本机模式示例见 [examples/settings.local.json](../examples/settings.local.json)，Cloudflare 远程接入示例见 [examples/settings.cloudflare.json](../examples/settings.cloudflare.json)。
 
 ```json
 {
-  "schemaVersion": 2,
-  "projectRoot": "./my-project",
+  "schemaVersion": 3,
+  "projects": [
+    { "id": "default", "workspaces": [{ "id": "main", "root": "./my-project" }] }
+  ],
   "port": 8000,
   "bashPath": "",
   "authentication": {
@@ -42,8 +48,10 @@ MiniMcp 使用单一的 v2 JSON 文件 `settings.json` 保存项目目录、监�
 
 | 字段 | 必填/默认 | 说明 |
 | --- | --- | --- |
-| `schemaVersion` | 必填，固定 `2` | 显式声明配置版本；缺失或非 `2` 时校验和启动均失败。 |
-| `projectRoot` | 必填 | 要开放给 MCP 客户端的项目目录，必须已存在，且不能是文件系统根目录或当前用户主目录。 |
+| `schemaVersion` | 必填，固定 `3` | 显式声明配置版本。 |
+| `projects` | 必填 | 至少一个项目。每个项目的 `id` 全局唯一。 |
+| `projects[].workspaces` | 必填 | 每个项目至少一个工作区，工作区的 `id` 在项目内唯一。 |
+| `projects[].workspaces[].root` | 必填 | 已存在的工作区目录。不能使用文件系统根目录、用户主目录或私密目录。 |
 | `port` | 可选，默认 `8000` | MCP 回环监听端口（`127.0.0.1`），范围 `1`–`65535`。 |
 | `bashPath` | 可选，默认 `""` | Bash 可执行文件路径；留空或省略时自动查找。 |
 | `authentication.mode` | 必填 | `Local` 或 `CloudflareAccess`（区分大小写）。 |
@@ -55,6 +63,32 @@ MiniMcp 使用单一的 v2 JSON 文件 `settings.json` 保存项目目录、监�
 | `tunnel.tokenFilePath` | 启用隧道时必填 | 存放 Tunnel token 的非空可读文件路径，必须与项目、配置、本机凭据和恢复目录分开存放。 |
 | `recoveryDirectory` | 可选，默认 `""` | 补丁备份与恢复记录目录；留空或省略时使用上表中的平台默认目录。 |
 
+### 多项目与 Git worktree
+
+项目和工作区 ID 长度为 1–64 个字符。可用小写英文字母、数字、连字符和下划线，首字符必须是字母或数字。不同项目可复用同一个工作区名。下面的两个项目共用一个 MCP 端点。
+
+```json
+{
+  "schemaVersion": 3,
+  "projects": [
+    {
+      "id": "minimcp",
+      "workspaces": [
+        { "id": "main", "root": "./formlight-minimcp" },
+        { "id": "webui", "root": "./minimcp-webui" }
+      ]
+    },
+    { "id": "folio", "workspaces": [{ "id": "main", "root": "./formlight-folio" }] }
+  ],
+  "port": 8000,
+  "authentication": { "mode": "Local" }
+}
+```
+
+可先在 `formlight-minimcp` 仓库内运行 `git worktree add -b feature/webui ../minimcp-webui main`，再登记新目录。同一项目下的 Git 工作区须来自同一仓库。只会开放显式登记的目录，移除登记保留原目录和分支。普通目录无需 Git。
+
+在两个对话中分别选择 `minimcp/webui` 和 `folio/main`，每个对话独立打开工作会话。所有项目共用认证、Bash 程序、恢复目录和配额。每个通过认证的客户端都可访问清单里的全部项目。
+
 ### JSON 严格校验规则
 
 - 文件编码为 UTF-8（允许 UTF-8 BOM），单文件上限 **64 KiB**。
@@ -64,10 +98,10 @@ MiniMcp 使用单一的 v2 JSON 文件 `settings.json` 保存项目目录、监�
 
 为防止凭据泄漏或误覆盖备份，MiniMcp 在加载和保存配置时会强制检查路径边界：
 
-1. `settings.json` 与 `local-mcp-token` 必须位于 `projectRoot` 之外，且不能位于 `recoveryDirectory` 之内。
-2. `projectRoot` 与 `recoveryDirectory` 必须互不包含。
-3. 启用受管隧道时，`tunnel.tokenFilePath` 必须位于 `projectRoot` 与 `recoveryDirectory` 之外，且不能与 `settings.json` 或 `local-mcp-token` 为同一文件。
-4. `settings.json`、`local-mcp-token`、`tunnel.tokenFilePath`、`projectRoot` 与 `recoveryDirectory` 的路径及其祖先目录均**拒绝符号链接和 Windows junction**。
+1. 工作区之间不能重复、互相包含或指向同一个物理目录，即使项目 ID 不同也会拒绝。
+2. 任何工作区都不能包含配置文件、本机凭据或已启用隧道的 token 文件。工作区和恢复目录不能相互包含。这些配置和凭据文件也不能放在恢复目录内。
+3. 路径及其祖先不能经过符号链接或 Windows junction。不要将工作区放在 `.git`、`.ssh`、`.config` 等私密目录中。例如，配置文件位于 `~/.config/minimcp/settings.json` 时，`../../my-project` 指向家目录下的 `my-project`。
+4. 启动时一次取得全部工作区的写入权。若某个目录已被占用，启动失败并释放已取得的写入权。更换端口、配置文件或恢复目录不能绕过检查。
 
 ## 本机凭据（`local-mcp-token`）
 
@@ -109,9 +143,9 @@ if (-not (Test-Path -LiteralPath ./local-mcp-token)) {
 minimcp check --config C:\path\to\settings.json
 ```
 
-`check` 会校验 JSON、路径边界、本机凭据或 Access/Tunnel 配置及 Bash 可执行性，并打印解析后的项目目录、端口、恢复目录、Bash 路径与当前运行账号。`check` 不启动监听端口，也不联网验证公网登录。
+`check` 会校验 JSON、路径边界、本机凭据或 Access/Tunnel 配置及 Bash 可执行性，并逐项打印项目与工作区 ID、实际目录、Git 引用、端口、恢复目录、Bash 路径与当前运行账号。`check` 不启动监听端口，也不联网验证公网登录。
 
 ### 网页保存与重启生效
 
 - 浏览器管理页打开配置时会记录文件的 SHA-256 修订哈希；保存前若磁盘上的 `settings.json` 已被外部或其他标签页修改，保存会被拒绝并提示重新加载草稿，避免静默覆盖。
-- 正在运行的 MCP 实例始终使用**启动时读取的配置快照**，保存新配置不会热更新。若服务正在运行且保存了变更，概览页和设置页会显示差异项与**重启并应用配置**按钮；点击后平滑停止旧会话并以已保存配置启动新会话。
+- 正在运行的 MCP 实例始终使用**启动时读取的配置快照**，保存新配置不会热更新。若服务正在运行且保存了变更，概览页和设置页会显示差异项与**重启并应用配置**按钮；点击后停止旧实例并使用已保存配置启动新实例。重启后必须重新打开工作会话，即使项目和工作区 ID 未改变。

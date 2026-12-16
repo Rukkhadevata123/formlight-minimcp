@@ -25,8 +25,6 @@ public sealed class McpRuntime : IAsyncDisposable
 {
     private readonly WebApplication _application;
     private readonly ExecutionRuntime _execution;
-    private static readonly ProjectId DefaultProject = new("default");
-    private static readonly WorkspaceId DefaultWorkspace = new("main");
     private readonly SemaphoreSlim _shutdown = new(1, 1);
     private bool _listenerStarted;
     private bool _hostDisposed;
@@ -40,11 +38,9 @@ public sealed class McpRuntime : IAsyncDisposable
     }
 
     /// <summary>Local history access sharing the workspace and mutation lock with the running tools.</summary>
-    public LocalRecoverySession Recovery => RecoveryFor(DefaultProject, DefaultWorkspace);
-
-    internal LocalRecoverySession RecoveryFor(ProjectId project, WorkspaceId workspace)
+    public LocalRecoverySession RecoveryFor(WorkspaceKey key)
     {
-        return _execution.Recovery(project, workspace);
+        return _execution.Recovery(new(key.ProjectId), new(key.WorkspaceId));
     }
 
     /// <summary>The base address of the running loopback listener.</summary>
@@ -76,11 +72,9 @@ public sealed class McpRuntime : IAsyncDisposable
 
     internal static async Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, int port,
         CancellationToken cancellationToken, Guid? runId = null, IDocumentRetriever? signingKeys = null,
-        RuntimeLogWriter? writeLog = null, IEnumerable<ProjectDefinition>? projects = null)
+        RuntimeLogWriter? writeLog = null)
     {
-        projects ??= [new(DefaultProject, [new(DefaultWorkspace, configuration.ProjectRoot)])];
-        var catalog = await WorkspaceCatalog.CreateAsync(projects, configuration.SettingsFile,
-            configuration.RecoveryDirectory, cancellationToken, configuration.Tunnel?.TokenFile);
+        cancellationToken.ThrowIfCancellationRequested();
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
         {
             Args = [],
@@ -98,7 +92,7 @@ public sealed class McpRuntime : IAsyncDisposable
         builder.Services.AddSingleton<IHostLifetime>(new CallerControlledLifetime());
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(5));
         var currentRunId = runId ?? Guid.CreateVersion7();
-        builder.Services.AddSingleton(_ => new ExecutionRuntime(catalog, configuration.BashPath, capacity: 128,
+        builder.Services.AddSingleton(_ => new ExecutionRuntime(configuration.Catalog, configuration.BashPath, capacity: 128,
             idleTimeout: TimeSpan.FromMinutes(30), runId: currentRunId));
         builder.Services.AddSingleton(configuration);
         var access = configuration.Access;

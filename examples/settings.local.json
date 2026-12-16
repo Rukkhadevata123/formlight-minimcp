@@ -1,6 +1,8 @@
 {
-  "schemaVersion": 2,
-  "projectRoot": "./my-project",
+  "schemaVersion": 3,
+  "projects": [
+    { "id": "default", "workspaces": [{ "id": "main", "root": "./my-project" }] }
+  ],
   "port": 8000,
   "bashPath": "",
   "authentication": {

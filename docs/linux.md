@@ -36,14 +36,14 @@ mkdir -p "$HOME/minimcp"
 tar -xzf minimcp-linux-x64.tar.gz -C "$HOME/minimcp"
 ```
 
-1. 创建配置目录、v2 `settings.json` 与 `local-mcp-token`（权限必须为 `600`）：
+1. 创建配置目录、v3 `settings.json` 与 `local-mcp-token`（权限必须为 `600`）：
 
    ```bash
    install -d -m 700 "$HOME/.config/minimcp"
    (umask 077; set -C; openssl rand -hex 32 > "$HOME/.config/minimcp/local-mcp-token")
    ```
 
-   参考[配置说明](configuration.md)与 [examples/settings.local.json](../examples/settings.local.json) 编写 `$HOME/.config/minimcp/settings.json`，将 `projectRoot` 指向已存在的项目目录。默认恢复目录为 `$XDG_STATE_HOME/minimcp/recovery/`（缺省 `~/.local/state/minimcp/recovery/`）。
+   参考[配置说明](configuration.md)与 [examples/settings.local.json](../examples/settings.local.json) 编写 `$HOME/.config/minimcp/settings.json`，将 `projects[].workspaces[].root` 指向已有工作区，例如 `../../my-project`。不要把工作区建在 `.config` 内。默认恢复目录为 `$XDG_STATE_HOME/minimcp/recovery/`（缺省 `~/.local/state/minimcp/recovery/`）。
 
 2. 校验并运行 CLI：
 

@@ -99,7 +99,7 @@ internal static partial class RecoveryFileSystem
         return Identity(handle, directory: true);
     }
 
-    internal static SafeFileHandle LockWorkspaceDirectory(string path, RecoveryFileIdentity expected)
+    internal static SafeFileHandle LockWorkspaceDirectory(string path, RecoveryFileIdentity expected, WorkspaceKey? key)
     {
         var handle = LinuxFile.Open(path, directory: true);
         try
@@ -110,7 +110,7 @@ internal static partial class RecoveryFileSystem
             {
                 const int wouldBlock = 11; // EWOULDBLOCK on Linux x64 and arm64
                 var error = Marshal.GetLastPInvokeError();
-                throw error == wouldBlock ? new WorkspaceBusyException() : Failure("Lock workspace directory", error);
+                throw error == wouldBlock ? new WorkspaceBusyException(key) : Failure("Lock workspace directory", error);
             }
             return handle;
         }

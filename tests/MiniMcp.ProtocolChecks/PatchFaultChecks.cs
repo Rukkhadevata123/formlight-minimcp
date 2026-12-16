@@ -17,7 +17,7 @@ internal static class PatchFaultChecks
         *** End Patch
         """;
 
-    internal static async Task RunAsync(RuntimeConfiguration configuration, CancellationToken token)
+    internal static async Task RunAsync(WorkspaceLocation configuration, CancellationToken token)
     {
         var workspace = new ProjectWorkspace(configuration.ProjectRoot, configuration.SettingsFile);
         var source = Path.Combine(workspace.Root, "first.md");
@@ -101,7 +101,7 @@ internal static class PatchFaultChecks
         await CheckRestoreOutcomesAsync(workspace, configuration, token);
     }
 
-    private static async Task CheckRestoreOutcomesAsync(ProjectWorkspace workspace, RuntimeConfiguration config, CancellationToken token)
+    private static async Task CheckRestoreOutcomesAsync(ProjectWorkspace workspace, WorkspaceLocation config, CancellationToken token)
     {
         var store = new RecoveryStore(Guid.CreateVersion7(), config);
         var patches = new PatchService(workspace, store, CancellationToken.None);

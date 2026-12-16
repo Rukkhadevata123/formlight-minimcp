@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MiniMcp.Configuration;
 using MiniMcp.Recovery;
+using MiniMcp.Services.Workspace;
 
 namespace MiniMcp.Web.Components.Pages;
 
@@ -10,12 +11,17 @@ namespace MiniMcp.Web.Components.Pages;
 public partial class Recovery
 {
     [Inject] private IJSRuntime JS { get; set; } = null!;
+    [Inject] private NavigationManager Navigation { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "workspace")] private string? Workspace { get; set; }
     [SupplyParameterFromQuery(Name = "changeId")] private string? ChangeId { get; set; }
 
     private ImmutableArray<RecoveryRecordSummary> _records = [];
     private RecoveryReview? _review;
     private RecoveryScope _scope;
-    private string? _query;
+    private (string? Workspace, string? Change) _query;
+    private ImmutableArray<WorkspaceTarget> _targets = [];
+    private WorkspaceKey _key;
+    private string? _head;
     private Guid? _selectedId;
     private string? _project;
     private string? _loadError;
@@ -25,9 +31,19 @@ public partial class Recovery
     private bool _loading;
     private bool _writing;
 
-    private static string Link(Guid id)
+    private string Link(Guid id)
     {
-        return $"/recovery?changeId={id:D}";
+        return $"/recovery?workspace={_key}&changeId={id:D}";
+    }
+
+    private void SelectWorkspace(ChangeEventArgs args)
+    {
+        var selected = args.Value?.ToString();
+        if (_writing || !_targets.Any(target => target.Key.ToString() == selected))
+            return;
+        _review = null;
+        _generation++;
+        Navigation.NavigateTo($"/recovery?workspace={selected}");
     }
 
     /// <inheritdoc/>
@@ -49,16 +65,17 @@ public partial class Recovery
     private async Task LoadAsync(bool force = false)
     {
         var scope = RecoveryScope.From(Snapshot);
-        if (!force && _generation > 0 && _scope == scope && _query == ChangeId)
+        if (!force && _generation > 0 && _scope == scope && _query == (Workspace, ChangeId))
             return;
 
         var generation = ++_generation;
         _scope = scope;
-        _query = ChangeId;
+        _query = (Workspace, ChangeId);
         _selectedId = Guid.TryParse(ChangeId, out var parsed) && parsed != Guid.Empty ? parsed : null;
         _review = null;
         _loadError = null;
         _records = [];
+        _targets = [];
         _project = null;
         _loading = true;
         if (!force)
@@ -75,8 +92,21 @@ public partial class Recovery
                 return;
             }
             var selected = _selectedId;
-            var data = await Controller.WithRecoveryAsync(scope, async (session, token) =>
+            var targets = await Controller.RecoveryTargetsAsync(scope, PageClosed);
+            if (generation != _generation)
+                return;
+            _targets = targets;
+            var target = Workspace is null ? targets[0] : targets.FirstOrDefault(item => item.Key.ToString() == Workspace);
+            if (target is null)
             {
+                _key = default;
+                _loadError = "找不到指定工作区，请重新选择。";
+                return;
+            }
+            _key = target.Key;
+            var data = await Controller.WithRecoveryAsync(scope, _key, async (session, token) =>
+            {
+                var head = await session.CurrentHeadAsync(token);
                 var records = await session.ListAsync(token);
                 var row = records.FirstOrDefault(item => item.ChangeId == selected);
                 RecoveryReview? review = null;
@@ -91,16 +121,17 @@ public partial class Recovery
                     // A damaged or unreadable record leaves the rest of the catalogue accessible.
                     reason = error.Message;
                 }
-                return (session.ProjectRoot, records, review, reason);
+                return (session.ProjectRoot, head, records, review, reason);
             }, PageClosed);
             if (generation != _generation)
                 return;
 
             _project = data.ProjectRoot;
+            _head = data.head;
             _records = data.records;
             _review = data.review;
             if (!string.IsNullOrEmpty(ChangeId) && _review is null)
-                _loadError = data.reason ?? "此项目没有所选记录，或记录标识无效。";
+                _loadError = data.reason ?? "此工作区没有所选记录，或记录标识无效。";
         }
         catch (Exception error) when (generation == _generation && !PageClosed.IsCancellationRequested)
         {
@@ -125,6 +156,7 @@ public partial class Recovery
             return;
         _writing = true;
         var scope = _scope;
+        var key = _key;
         var generation = _generation;
         try
         {
@@ -133,7 +165,7 @@ public partial class Recovery
             var summary = string.Join("\n", paths.Take(8));
             if (paths.Length > 8)
                 summary += $"\n…另有 {paths.Length - 8} 个路径";
-            if (!await JS.InvokeAsync<bool>("confirm", $"恢复记录 {review.Preview.ChangeId:D}？\n\n涉及 {paths.Length} 个路径\n{summary}\n\n执行前会复核当前文件并保存恢复备份。预览过期时请重新查看差异。"))
+            if (!await JS.InvokeAsync<bool>("confirm", $"在 {key} 恢复记录 {review.Preview.ChangeId:D}？\n{_project}\n{WorkspaceList.Reference(_head)}\n\n涉及 {paths.Length} 个路径\n{summary}\n\n执行前会复核当前文件并保存恢复备份。预览过期时请重新查看差异。"))
                 return;
             if (PageClosed.IsCancellationRequested || generation != _generation || !ReferenceEquals(_review, review))
                 return;
@@ -141,7 +173,7 @@ public partial class Recovery
             _review = null;
             _newRecord = null;
             _result = "正在复核文件并执行恢复…";
-            var restored = await Controller.WithRecoveryAsync(scope,
+            var restored = await Controller.WithRecoveryAsync(scope, key,
                 (session, token) => session.RestoreAsync(preparation, token), CancellationToken.None);
             if (generation != _generation || PageClosed.IsCancellationRequested)
                 return;

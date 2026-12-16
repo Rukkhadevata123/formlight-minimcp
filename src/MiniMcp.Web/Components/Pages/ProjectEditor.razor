@@ -1,0 +1,78 @@
+@using System.Collections.Immutable
+@using MiniMcp.Configuration
+
+<fieldset class="panel project-editor" disabled="@Disabled">
+    <legend>项目与工作区</legend>
+    <p class="muted">登记已有目录或 Git worktree。相对路径以配置文件所在目录为准。移除登记会保留磁盘文件。</p>
+    <p class="muted">ID 使用 1–64 个小写英文字母、数字、连字符或下划线，以字母或数字开头。工作区 ID 在项目内唯一。</p>
+    @if (Projects.IsEmpty)
+    {
+        <p>请添加至少一个项目。</p>
+    }
+    @for (var p = 0; p < Projects.Length; p++)
+    {
+        var index = p;
+        var project = Projects[index];
+        <section class="project-entry" @key="index">
+            <div class="project-header">
+                <label>项目 ID<input class="project-id" value="@project.Id" placeholder="例如 folio"
+                    @oninput="e => UpdateAsync(index, Projects[index] with { Id = Text(e) })" /></label>
+                <button class="danger compact remove-project" @onclick="() => ProjectsChanged.InvokeAsync(Projects.RemoveAt(index))">移除项目</button>
+            </div>
+            @if (project.Workspaces.IsEmpty)
+            {
+                <p class="muted">请为该项目添加工作区。</p>
+            }
+            @for (var w = 0; w < project.Workspaces.Length; w++)
+            {
+                var row = w;
+                var item = project.Workspaces[row];
+                <div class="workspace-entry" @key="row">
+                    <label>工作区 ID<input class="workspace-id" value="@item.Id" placeholder="例如 main"
+                        @oninput="e => UpdateWorkspaceAsync(index, row, Projects[index].Workspaces[row] with { Id = Text(e) })" /></label>
+                    <label>工作区目录<input class="workspace-root" value="@item.Root" placeholder="./my-project"
+                        @oninput="e => UpdateWorkspaceAsync(index, row, Projects[index].Workspaces[row] with { Root = Text(e) })" /></label>
+                    <button class="secondary compact remove-workspace"
+                        @onclick="() => SetWorkspacesAsync(index, Projects[index].Workspaces.RemoveAt(row))">移除工作区</button>
+                </div>
+            }
+            <button class="secondary compact add-workspace"
+                @onclick="() => SetWorkspacesAsync(index, Projects[index].Workspaces.Add(new WorkspaceSettings(string.Empty, string.Empty)))">添加工作区</button>
+        </section>
+    }
+    <button id="add-project" class="secondary" @onclick="AddProjectAsync">添加项目</button>
+</fieldset>
+
+@code {
+    /// <summary>Immutable rows owned by the current settings draft.</summary>
+    [Parameter, EditorRequired] public ImmutableArray<ProjectSettings> Projects { get; set; }
+    /// <summary>Replaces the project list without changing a previously validated draft.</summary>
+    [Parameter] public EventCallback<ImmutableArray<ProjectSettings>> ProjectsChanged { get; set; }
+    /// <summary>Prevents edits while applying a draft or switching files.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    private static string Text(ChangeEventArgs e)
+    {
+        return e.Value?.ToString() ?? "";
+    }
+
+    private Task AddProjectAsync()
+    {
+        return ProjectsChanged.InvokeAsync(Projects.Add(new ProjectSettings("", [new("main", "")])));
+    }
+
+    private Task UpdateAsync(int index, ProjectSettings project)
+    {
+        return ProjectsChanged.InvokeAsync(Projects.SetItem(index, project));
+    }
+
+    private Task SetWorkspacesAsync(int index, ImmutableArray<WorkspaceSettings> items)
+    {
+        return UpdateAsync(index, Projects[index] with { Workspaces = items });
+    }
+
+    private Task UpdateWorkspaceAsync(int index, int row, WorkspaceSettings workspace)
+    {
+        return SetWorkspacesAsync(index, Projects[index].Workspaces.SetItem(row, workspace));
+    }
+}

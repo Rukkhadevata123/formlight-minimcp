@@ -58,7 +58,8 @@ internal static class CliApplication
         {
             Console.WriteLine($"Configuration OK ({configuration.SettingsFile})");
             var authentication = configuration.PublicEndpoint is null ? "Local credential ready" : configuration.AuthenticationMode;
-            Console.WriteLine($"{authentication} | {configuration.ProjectRoot} | 127.0.0.1:{configuration.Port}");
+            Console.WriteLine($"{authentication} | 127.0.0.1:{configuration.Port}");
+            PrintWorkspaces(configuration);
             if (configuration.PublicEndpoint is { } endpoint)
                 Console.WriteLine($"Configured public endpoint {endpoint}");
             Console.WriteLine($"Recovery directory {configuration.RecoveryDirectory}");
@@ -72,7 +73,8 @@ internal static class CliApplication
             await using var runtime = await McpRuntime.StartAsync(configuration, cancellationToken, runId: null,
                 static (runId, level, message) => Console.WriteLine($"{DateTimeOffset.Now:O} [{level}] {runId:D} {message}"));
             started = true;
-            Console.WriteLine($"MCP {new Uri(runtime.Address, "/mcp")} | {configuration.AuthenticationMode} | {configuration.ProjectRoot}");
+            Console.WriteLine($"MCP {new Uri(runtime.Address, "/mcp")} | {configuration.AuthenticationMode}");
+            PrintWorkspaces(configuration);
             if (runtime.Tunnel is { } tunnel)
             {
                 tunnel.Changed += ReportTunnel;
@@ -101,6 +103,12 @@ internal static class CliApplication
         {
             return Report(Failure, error.Message);
         }
+    }
+
+    private static void PrintWorkspaces(RuntimeConfiguration configuration)
+    {
+        foreach (var target in configuration.Catalog.Targets)
+            Console.WriteLine($"{target.Key} | {target.Root} | {target.Head ?? "no Git"}");
     }
 
     private static void ReportTunnel(TunnelSnapshot snapshot)

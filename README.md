@@ -1,6 +1,6 @@
 # MiniMcp
 
-MiniMcp 是运行在个人电脑上的跨平台 MCP 服务（Windows / Linux），提供命令行（CLI）与浏览器本机管理界面（Blazor WebUI）。外部 MCP 客户端通过本机 Bearer 令牌或 Cloudflare Access 认证后，即可通过 Streamable HTTP 访问选定的本机项目。
+MiniMcp 是运行在个人电脑上的跨平台 MCP 服务（Windows / Linux），提供命令行（CLI）与浏览器本机管理界面（Blazor WebUI）。外部 MCP 客户端通过本机 Bearer 令牌或 Cloudflare Access 认证后，即可通过 Streamable HTTP 访问同一份配置中登记的多个本机项目和 Git worktree。
 
 服务提供六个工具。先列出项目并建立工作会话，后续调用带上该会话的三项标识。
 
@@ -19,7 +19,7 @@ MiniMcp 面向所有者授权的客户端：由所有者通过 CLI 或本机管�
 
 MiniMcp 运行在 Windows x64 与 Linux x64，需要 **ASP.NET Core Runtime 11.0.1 或后续 11.0 补丁版**（从源码构建需要 **.NET 11 SDK**）。Bash 在 Windows 上依赖 [Git for Windows](https://git-scm.com/install/windows) 的 Git Bash，在 Linux 上依赖 Bash 与 `util-linux` 提供的 `/usr/bin/setsid`。项目根为 Git 工作区时，建立会话、补丁和恢复需要在服务账号的 `PATH` 中找到 `git`。Bash 搜索可用 `rg` 或 `grep`，启用受管隧道时需要 [cloudflared](https://developers.cloudflare.com/tunnel/downloads/)。项目不自动下载这些外部程序。
 
-**升级前请核对恢复记录。** 新清单记录目录身份和 Git 状态，旧格式 1 的备份原样保留，无法在新版中直接恢复。详见[使用指南](docs/usage.md)。
+**升级前请核对配置和恢复记录。** 配置只接受 v3，旧版 `projectRoot` 请按[配置说明](docs/configuration.md)手动改写。恢复清单使用独立的格式 2，记录目录身份和 Git 状态。格式 1 的备份原样保留，无法在新版中直接恢复。详见[使用指南](docs/usage.md)。
 
 ### 1. 准备配置文件与本机凭据
 
@@ -27,8 +27,10 @@ MiniMcp 运行在 Windows x64 与 Linux x64，需要 **ASP.NET Core Runtime 11.0
 
 ```json
 {
-  "schemaVersion": 2,
-  "projectRoot": "./my-project",
+  "schemaVersion": 3,
+  "projects": [
+    { "id": "default", "workspaces": [{ "id": "main", "root": "./my-project" }] }
+  ],
   "port": 8000,
   "bashPath": "",
   "authentication": {
@@ -38,7 +40,7 @@ MiniMcp 运行在 Windows x64 与 Linux x64，需要 **ASP.NET Core Runtime 11.0
 }
 ```
 
-若沿用示例中的 `./my-project`，请先在 `settings.json` 所在目录下创建 `my-project` 子目录。也可以把 `projectRoot` 改成已有项目的绝对路径。
+将 `root` 改为已有工作区的路径。相对路径从配置文件所在目录解析。在 Linux 默认配置目录下，可用 `../../my-project` 指向家目录中的项目。多个项目共用同一端口和认证，详见[多项目与 worktree 示例](docs/configuration.md)。
 
 在 `settings.json` 所在目录打开终端，生成包含 64 个十六进制字符的本机凭据文件 `local-mcp-token`：
 
@@ -106,7 +108,7 @@ dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 - **本机 `Local` 模式**：在 MCP 客户端连接 `http://127.0.0.1:8000/mcp`（端口以配置为准），传输方式为 Streamable HTTP，请求头携带 `Authorization: Bearer <local-mcp-token 内容>`。本机健康检查为 `http://127.0.0.1:8000/healthz`。
 - **远程 `CloudflareAccess` 模式**：使用 Cloudflare Access、Managed OAuth 与 Tunnel 接入远程客户端（例如 ChatGPT 网页版），详见 [Cloudflare 远程接入指南](docs/cloudflare.md)。切勿将 `Local` 模式或管理端端口暴露到公网。
 
-**升级后请刷新客户端的工具清单。** 当前 v2 配置中的 `projectRoot` 对应项目 `default` 和工作区 `main`。多个对话可以各开一个工作会话，共用这个目录。多项目登记尚未接入配置文件和管理页。旧客户端缺少会话参数的调用会失败。三个执行工具的业务结果位于 `structuredContent.data`，详见[会话调用示例](docs/usage.md)。
+**升级后请刷新客户端的工具清单。** 在两个对话中分别选择项目和工作区，每个对话调用一次 `open_session`，之后沿用自己的会话标识。不同工作区可并行执行命令和写入，同一目录的写操作排队。旧客户端缺少会话参数的调用会失败。三个执行工具的业务结果位于 `structuredContent.data`，详见[会话调用示例](docs/usage.md)。
 
 ## 界面预览
 
@@ -133,7 +135,7 @@ dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 
 可以在[文档站](https://yoimiyalove.top/formlight-minimcp/)按关键词搜索安装、配置和排错指南。
 
-- [配置说明](docs/configuration.md)：v2 `settings.json` 完整字段、平台默认路径、`local-mcp-token` 与依赖校验。
+- [配置说明](docs/configuration.md)：v3 `settings.json` 完整字段、平台默认路径、`local-mcp-token` 与依赖校验。
 - [使用指南](docs/usage.md)：CLI 与 Blazor 管理页日常操作、`read_file` / `bash` / `apply_patch` 工具参数及恢复流程。
 - [Cloudflare 远程接入](docs/cloudflare.md)：Access 应用、Managed OAuth、受管 Tunnel 与 ChatGPT 网页版连接步骤。
 - [安全边界与恢复范围](docs/security.md)：可信执行模型、认证与管理端隔离、文件工具约束与补丁恢复上限。

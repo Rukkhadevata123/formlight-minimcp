@@ -22,8 +22,8 @@ internal static class OwnershipChecks
         var store = new ConfigurationStore();
         var remote = await SaveAsync("host-a", roots.FirstRoot);
         var local = await SaveAsync("host-b", roots.FirstRoot);
-        var catalog = await CatalogAsync(local);
-        var history = LocalRecoverySession.Open(store, local);
+        var catalog = await store.ResolveWorkspacesAsync(local, token);
+        var history = LocalRecoverySession.Open(catalog, new("plain", "first"));
         await using (var initial = Writer(catalog))
         {
             var session = await initial.OpenAsync(Plain, First, Caller, SessionAccess.Patch, token);
@@ -50,21 +50,15 @@ internal static class OwnershipChecks
 
         await CheckPatchExitAsync(remote, catalog, store, token);
         var crash = await SaveAsync("host-crash", roots.PlainRoot);
-        await CheckShellExitAsync(crash, await CatalogAsync(crash), token);
+        await CheckShellExitAsync(crash, await store.ResolveWorkspacesAsync(crash, token), token);
         await CheckRenameAsync(roots, token);
 
         Task<SettingsDocument> SaveAsync(string name, string root)
         {
-            var settings = new McpSettings(2, root, new AuthenticationSettings("Local"),
+            var settings = new McpSettings(3, [new("plain", [new("first", root)])], new AuthenticationSettings("Local"),
                 RecoveryDirectory: Path.Combine(fixture.FullName, name, "history"));
             return store.SaveSettingsAsync(new SettingsDocument(Path.Combine(fixture.FullName, name, "settings.json"),
                 settings, null), token);
-        }
-
-        Task<WorkspaceCatalog> CatalogAsync(SettingsDocument document)
-        {
-            return WorkspaceCatalog.CreateAsync([new(Plain, [new(First, document.Settings.ProjectRoot)])],
-                document.FilePath, document.Settings.RecoveryDirectory, token);
         }
     }
 
@@ -115,7 +109,7 @@ internal static class OwnershipChecks
     private static async Task CheckStandaloneAsync(ConfigurationStore store, SettingsDocument local,
         LocalRecoverySession history, LocalRecoveryPreparation preview, CancellationToken token)
     {
-        var location = store.ResolveWorkspace(local.Settings, local.FilePath).Location;
+        var location = (await store.ResolveWorkspacesAsync(local, token)).Resolve(new("plain", "first")).Location;
         var workspace = new ProjectWorkspace(location.ProjectRoot, location.SettingsFile);
         var bash = new BashRunner(workspace, BashExecutable.Find(null), new BashActivity(), CancellationToken.None);
         var patches = new PatchService(workspace, new RecoveryStore(Guid.CreateVersion7(), location), CancellationToken.None);
@@ -155,8 +149,8 @@ internal static class OwnershipChecks
     private static async Task CheckPatchExitAsync(SettingsDocument owner, WorkspaceCatalog contender,
         ConfigurationStore store, CancellationToken token)
     {
-        var history = LocalRecoverySession.Open(store, owner);
-        var installed = Path.Combine(owner.Settings.ProjectRoot, "installing.txt");
+        var history = LocalRecoverySession.Open(await store.ResolveWorkspacesAsync(owner, token), new("plain", "first"));
+        var installed = Path.Combine(history.ProjectRoot, "installing.txt");
         await using (var host = new OwnershipHost(owner.FilePath, "patch"))
         {
             await host.ExpectAsync("draining", token);
@@ -184,7 +178,7 @@ internal static class OwnershipChecks
 
     private static async Task CheckShellExitAsync(SettingsDocument config, WorkspaceCatalog catalog, CancellationToken token)
     {
-        var root = config.Settings.ProjectRoot;
+        var root = catalog.Targets.Single().Root;
         await using var host = new OwnershipHost(config.FilePath, "shell");
         await host.ExpectAsync("running", token);
         var pid = await File.ReadAllTextAsync(Path.Combine(root, "owner.pid"), token);

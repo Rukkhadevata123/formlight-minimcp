@@ -4,8 +4,13 @@ using MiniMcp.Recovery;
 
 namespace MiniMcp.Services.Workspace;
 
-internal sealed class WorkspaceBusyException()
-    : WorkspaceException("Another writer owns this workspace. Check the running host and any remaining child processes.");
+/// <summary>Another process already owns the selected directory.</summary>
+public sealed class WorkspaceBusyException(WorkspaceKey? key)
+    : WorkspaceException($"Another writer owns workspace {key?.ToString() ?? "directory"}. Check the running host and any remaining child processes.")
+{
+    /// <summary>The registered workspace when acquiring a whole catalog.</summary>
+    public WorkspaceKey? Key { get; } = key;
+}
 
 // One non-thread-affine OS handle per directory, held across awaits for the lifetime of a writer.
 internal sealed class WorkspaceWriter : IDisposable
@@ -20,7 +25,7 @@ internal sealed class WorkspaceWriter : IDisposable
         _handle = handle;
     }
 
-    internal static WorkspaceWriter Acquire(ProjectWorkspace workspace)
+    internal static WorkspaceWriter Acquire(ProjectWorkspace workspace, WorkspaceKey? key = null)
     {
         workspace.VerifyIdentity();
         var identity = workspace.Identity;
@@ -34,13 +39,13 @@ internal sealed class WorkspaceWriter : IDisposable
             if (!created)
             {
                 marker.Dispose();
-                throw new WorkspaceBusyException();
+                throw new WorkspaceBusyException(key);
             }
             handle = marker;
         }
         else
         {
-            handle = OperatingSystem.IsLinux() ? RecoveryFileSystem.LockWorkspaceDirectory(workspace.Root, identity)
+            handle = OperatingSystem.IsLinux() ? RecoveryFileSystem.LockWorkspaceDirectory(workspace.Root, identity, key)
                 : throw new PlatformNotSupportedException();
         }
 

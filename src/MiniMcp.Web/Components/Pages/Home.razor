@@ -43,11 +43,8 @@
         </div>
         @if (target is not null)
         {
-            <div class="value-line project">
-                <span class="muted">@(stopped ? "待启动项目 · 已保存配置" : "本次项目")</span>
-                <code>@target.ProjectRoot</code>
-                <CopyButton Text="@target.ProjectRoot" Label="复制路径" />
-            </div>
+            <p class="field-label">@(stopped ? "已保存的工作区" : "本次启动的工作区") · @target.Workspaces.Length</p>
+            <WorkspaceList Targets="@target.Workspaces" />
         }
         @if (stopped && _previewError is not null)
         {

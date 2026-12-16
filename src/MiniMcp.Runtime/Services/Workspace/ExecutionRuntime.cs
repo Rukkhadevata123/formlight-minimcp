@@ -62,9 +62,10 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
 
         try
         {
-            foreach (var (workspace, location) in catalog.Workspaces)
+            foreach (var target in catalog.Targets)
             {
-                var writer = WorkspaceWriter.Acquire(workspace);
+                var (workspace, location) = catalog.Resolve(target.Key);
+                var writer = WorkspaceWriter.Acquire(workspace, target.Key);
                 _writers.Add(writer);
                 var store = new RecoveryStore(RunId, location, replacementCheckpoint: replacementCheckpoint);
                 var patches = new PatchService(workspace, store, _stopping.Token, patchCheckpoint) { Writer = writer };

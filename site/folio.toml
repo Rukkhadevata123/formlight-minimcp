@@ -9,7 +9,7 @@ navigation = [
 
 [site]
 title = "MiniMcp 文档"
-description = "跨平台本机 MCP 服务与 Blazor 浏览器控制台使用指南、v2 配置参考、Cloudflare 远程接入与排错文档。"
+description = "跨平台本机 MCP 服务与 Blazor 浏览器控制台使用指南、v3 多项目配置参考、Cloudflare 远程接入与排错文档。"
 language = "zh-CN"
 page_size = 10
 share_image = "docs/images/overview.png"

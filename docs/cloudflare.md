@@ -63,12 +63,14 @@ flowchart TD
 
 ## 6. 配置并启动 MiniMcp
 
-编辑 v2 `settings.json`（也可在浏览器管理页的**设置**页填写，或参考 [examples/settings.cloudflare.json](../examples/settings.cloudflare.json)）：
+编辑 v3 `settings.json`（也可在浏览器管理页的**设置**页填写，或参考 [examples/settings.cloudflare.json](../examples/settings.cloudflare.json)）：
 
 ```json
 {
-  "schemaVersion": 2,
-  "projectRoot": "/absolute/path/to/my-project",
+  "schemaVersion": 3,
+  "projects": [
+    { "id": "default", "workspaces": [{ "id": "main", "root": "/absolute/path/to/my-project" }] }
+  ],
   "port": 8000,
   "bashPath": "",
   "authentication": {
@@ -86,7 +88,7 @@ flowchart TD
 }
 ```
 
-配置要点：
+同一地址下所有项目共用 Access 策略和隧道。仅登记允许这些账号访问的目录，详见[多项目配置](configuration.md)。
 
 - `publicOrigin` 只填 HTTPS 根地址（例如 `https://mcp.example.com`），不要带 `/mcp`、查询参数或凭据。
 - `tunnel.enabled` 为 `true` 时，MiniMcp 会在启动 MCP 后自动以 `tokenFilePath` 拉起 `cloudflared`，停服时一并清理。`tunnel.executablePath` 留空时自动从 `PATH` 查找 `cloudflared`。Linux 启用受管隧道需要 `/usr/bin/setsid`。

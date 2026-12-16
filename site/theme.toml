@@ -49,8 +49,8 @@ image = "avatar.svg"
 
 [hero]
 title = "MiniMcp"
-description = """把本机项目接入 MCP 客户端。
-用浏览器查看调用，预览或恢复补丁。"""
+description = """用一个 MCP 连接访问多个本机项目。
+按工作区查看和恢复修改。"""
 button = { text = "快速开始", link = "README.md" }
 
 [feed]
@@ -65,6 +65,9 @@ links = [
     { text = "read_file", link = "docs/usage.md#read-file" },
     { text = "bash", link = "docs/usage.md#bash" },
     { text = "apply_patch", link = "docs/usage.md#apply-patch" },
+    { text = "list_projects", link = "docs/usage.md#list-projects" },
+    { text = "open_session", link = "docs/usage.md#open-session" },
+    { text = "close_session", link = "docs/usage.md#close-session" },
     { text = "下载稳定版", link = "https://github.com/Rukkhadevata123/formlight-minimcp/releases/latest" },
 ]
 

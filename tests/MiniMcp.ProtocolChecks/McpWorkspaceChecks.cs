@@ -18,12 +18,17 @@ internal static class McpWorkspaceChecks
     private const string Chat = "private-conversation";
     private const string RejectedPatch = "*** Begin Patch\n*** Add File: rejected.txt\n+private-body\n*** End Patch";
 
-    internal static async Task RunAsync(DirectoryInfo fixture, RuntimeConfiguration config, CancellationToken token,
+    internal static async Task RunAsync(DirectoryInfo fixture, ConfigurationStore store, SettingsDocument original, CancellationToken token,
         Action<HttpClient> authenticate, IDocumentRetriever? keys = null, Action<HttpClient>? otherUser = null)
     {
         using var roots = new WorkspaceFixture(fixture.CreateSubdirectory("http"));
         _ = await roots.CreateCatalogAsync(token);
         await roots.SeedScriptAsync(token);
+        var directory = Path.GetDirectoryName(original.FilePath)!;
+        var projects = roots.Projects.Select(p => new ProjectSettings(p.Id.Value,
+            [.. p.Workspaces.Select(w => new WorkspaceSettings(w.Id.Value, Path.GetRelativePath(directory, w.Root)))]));
+        var saved = await store.SaveSettingsAsync(original with { Settings = original.Settings with { Projects = [.. projects] } }, token);
+        var config = await store.LoadAsync(saved.FilePath, fixture.FullName, token);
         var logs = new ConcurrentQueue<string>();
         var run = Guid.CreateVersion7();
         await using var runtime = await McpRuntime.StartAsync(config, 0, token, run, keys, (id, _, text) =>
@@ -31,7 +36,7 @@ internal static class McpWorkspaceChecks
             logs.Enqueue($"{id:D} {text}");
             if (text.StartsWith("apply_patch", StringComparison.Ordinal))
                 throw new InvalidOperationException("Diagnostic observer failed.");
-        }, roots.Projects);
+        });
         McpSession first;
         McpSession second;
         McpSession plain;
@@ -43,6 +48,12 @@ internal static class McpWorkspaceChecks
             second = await McpSession.OpenAsync(client, token, "repo", "second", "private-second");
             plain = await McpSession.OpenAsync(client, token, "plain", "first");
             Assert(first.Id != second.Id && first.Id != plain.Id, "Independent sessions share a single client.");
+            await using var peer = await ConnectAsync(runtime, authenticate, token);
+            var peerSession = await McpSession.OpenAsync(peer, token, "plain", "first", "private-peer");
+            var reads = await Task.WhenAll(ReadAsync(first, "README.md", token, 2, 2), ReadAsync(peerSession, "README.md", token, 2, 2));
+            Assert(reads[0].Content == "甲\r\n" && reads[1].Content == "丙\r\n", "Two SDK clients read different projects on the same endpoint.");
+            await CheckReadsAsync(first, second, peerSession, token);
+            _ = Structured(await peerSession.CloseAsync(token));
             await CheckDenialsAsync(runtime, roots, first, plain, config, token, otherUser);
             await CheckParallelAsync(runtime, roots, first, second, plain, token);
         }
@@ -59,6 +70,11 @@ internal static class McpWorkspaceChecks
         Assert((await ReadAsync(plain, "README.md", token)).Content == "title\n丙\r\nend", "Closing one session leaves another intact.");
         await CheckAvailabilityAsync(roots, reconnected, token);
 
+        var replacement = fixture.CreateSubdirectory("replacement");
+        await File.WriteAllTextAsync(Path.Combine(replacement.FullName, "README.md"), "replacement\n", token);
+        var changed = saved.Settings.Projects.SetItem(1, new ProjectSettings("plain", [new("first", replacement.FullName)]));
+        await store.SaveSettingsAsync(saved with { Settings = saved.Settings with { Projects = changed } }, token);
+        Assert((await ReadAsync(plain, "README.md", token, 2, 2)).Content == "丙\r\n", "Saving a new root never retargets a live session.");
         var pending = plain.CallAsync("bash", new() { ["command"] = ": > stop.ready; sleep 60" }, token);
         await BashChecks.WaitForMarkerAsync(roots.PlainRoot, "stop", token);
         await runtime.DisposeAsync();
@@ -73,10 +89,13 @@ internal static class McpWorkspaceChecks
             && !log.Contains(roots.FirstRoot) && !log.Contains(first.Id.ToString()) && !log.Contains(second.Id.ToString()),
             "Tool summaries identify the run and successful targets without logging handles, credentials or payloads.");
 
-        await using var restarted = await McpRuntime.StartAsync(config, 0, token, signingKeys: keys, projects: roots.Projects);
+        await using var restarted = await McpRuntime.StartAsync(await store.LoadAsync(saved.FilePath, fixture.FullName, token), 0, token, signingKeys: keys);
         await using var fresh = await ConnectAsync(restarted, authenticate, token);
         Rejected(await (plain with { Client = fresh }).CallAsync("bash", new() { ["command"] = ": > rejected.txt" }, token));
-        Assert(!File.Exists(Path.Combine(roots.PlainRoot, "rejected.txt")), "A new listener rejects the old handle without side effects.");
+        var reopened = await McpSession.OpenAsync(fresh, token, "plain", "first");
+        Assert(!File.Exists(Path.Combine(roots.PlainRoot, "rejected.txt")) && !File.Exists(Path.Combine(replacement.FullName, "rejected.txt"))
+            && reopened.Id != plain.Id && (await ReadAsync(reopened, "README.md", token)).Content == "replacement\n",
+            "A new listener rejects old handles and only freshly opened sessions can access the replacement.");
     }
 
     private static async Task<McpClient> ConnectAsync(McpRuntime runtime, Action<HttpClient> authenticate, CancellationToken token)
@@ -254,7 +273,7 @@ internal static class McpWorkspaceChecks
             var receipt = await EditAndTestAsync(local, workspace == First, token);
             var applied = await session.CallAsync("apply_patch", new() { ["patch"] = patch }, token);
             var commit = McpSession.Data(applied).GetProperty("commit");
-            var history = await runtime.RecoveryFor(Repo, workspace).ListAsync(token);
+            var history = await runtime.RecoveryFor(new(Repo.Value, workspace.Value)).ListAsync(token);
             Assert(history.Single().ChangeId == commit.GetProperty("changeId").GetGuid(),
                 "Only the matching workspace's local recovery history contains this commit.");
             Assert(commit.GetProperty("runId").GetGuid() == run && commit.GetProperty("changeId").GetGuid() != receipt.ChangeId

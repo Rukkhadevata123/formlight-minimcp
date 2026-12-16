@@ -25,22 +25,40 @@ internal sealed record WorkspaceRevision(RecoveryFileIdentity Identity, string? 
     }
 }
 
-// One validated snapshot per run. Sessions targeting the same directory share its workspace.
-internal sealed class WorkspaceCatalog
+/// <summary>A project and workspace pair within a validated catalog.</summary>
+public readonly record struct WorkspaceKey(string ProjectId, string WorkspaceId)
+{
+    /// <inheritdoc/>
+    public override string ToString()
+    {
+        return $"{ProjectId}/{WorkspaceId}";
+    }
+}
+
+/// <summary>Local details for one registered workspace at validation time.</summary>
+public sealed record WorkspaceTarget(WorkspaceKey Key, string Root, string? Head);
+
+/// <summary>One validated snapshot shared by the listener and local management operations.</summary>
+public sealed class WorkspaceCatalog
 {
     private readonly Dictionary<(ProjectId, WorkspaceId), ProjectWorkspace> _workspaces = [];
 
-    private readonly string _settingsFile;
-    private readonly string _recoveryDirectory;
+    /// <summary>Absolute local paths and Git references, in configuration order.</summary>
+    public ImmutableArray<WorkspaceTarget> Targets { get; private set; }
+    internal string SettingsFile { get; }
+    internal string RecoveryDirectory { get; }
 
     private WorkspaceCatalog(string settingsFile, string recoveryDirectory)
     {
-        _settingsFile = settingsFile;
-        _recoveryDirectory = recoveryDirectory;
+        SettingsFile = settingsFile;
+        RecoveryDirectory = recoveryDirectory;
     }
 
-    internal IEnumerable<(ProjectWorkspace Workspace, WorkspaceLocation Location)> Workspaces =>
-        _workspaces.Values.Select(workspace => (workspace, new WorkspaceLocation(_settingsFile, workspace.Root, _recoveryDirectory)));
+    internal (ProjectWorkspace Workspace, WorkspaceLocation Location) Resolve(WorkspaceKey key)
+    {
+        var workspace = Resolve(new(key.ProjectId), new(key.WorkspaceId));
+        return (workspace, new WorkspaceLocation(SettingsFile, workspace.Root, RecoveryDirectory));
+    }
 
     internal async Task<IReadOnlyList<WorkspaceSummary>> ListAsync(CancellationToken token)
     {
@@ -83,41 +101,62 @@ internal sealed class WorkspaceCatalog
 
         var catalog = new WorkspaceCatalog(settingsFile, recoveryDirectory);
         var ids = new HashSet<ProjectId>();
+        var targets = ImmutableArray.CreateBuilder<WorkspaceTarget>();
+        var index = 0;
         foreach (var project in projects)
         {
-            if (!ValidId(project.Id.Value) || !ids.Add(project.Id) || project.Workspaces.IsDefaultOrEmpty)
-                throw new WorkspaceException("Each project needs a unique lowercase ID and at least one workspace.");
+            var field = $"projects[{index++}]";
+            if (!ValidId(project.Id.Value) || !ids.Add(project.Id))
+                throw new WorkspaceException($"{field}.id requires a unique lowercase project ID.");
+            if (project.Workspaces.IsDefaultOrEmpty)
+                throw new WorkspaceException($"{field}.workspaces requires at least one directory.");
 
             string? repository = null;
-            foreach (var definition in project.Workspaces)
+            for (var i = 0; i < project.Workspaces.Length; i++)
             {
                 token.ThrowIfCancellationRequested();
+                var definition = project.Workspaces[i];
                 var key = (project.Id, definition.Id);
+                var item = $"{field}.workspaces[{i}]";
                 if (!ValidId(definition.Id.Value) || catalog._workspaces.ContainsKey(key))
-                    throw new WorkspaceException("Each workspace needs a unique lowercase ID within its project.");
+                    throw new WorkspaceException($"{item}.id requires a unique lowercase ID within this project.");
 
-                var root = ProjectWorkspace.ValidateRoot(AbsolutePath(definition.Root));
-                if (ProjectWorkspace.ContainsPath(root, settingsFile) || ProjectWorkspace.ContainsPath(root, credential)
-                    || (tunnelTokenFile is not null && ProjectWorkspace.ContainsPath(root, tunnelTokenFile))
-                    || Overlaps(root, recoveryDirectory))
+                try
                 {
-                    throw new WorkspaceException("Keep settings, credentials and recovery storage outside all workspaces.");
-                }
-                var workspace = new ProjectWorkspace(root, settingsFile);
-                if (catalog._workspaces.Values.Any(other => workspace.Identity == other.Identity || Overlaps(root, other.Root)))
-                    throw new WorkspaceException("Workspace roots must be distinct and must not contain one another.");
+                    var root = ProjectWorkspace.ValidateRoot(AbsolutePath(definition.Root));
+                    if (ProjectWorkspace.ContainsPath(root, settingsFile) || ProjectWorkspace.ContainsPath(root, credential)
+                        || (tunnelTokenFile is not null && ProjectWorkspace.ContainsPath(root, tunnelTokenFile))
+                        || Overlaps(root, recoveryDirectory))
+                    {
+                        throw new WorkspaceException("Keep settings, credentials and recovery storage outside all workspaces.");
+                    }
+                    var workspace = new ProjectWorkspace(root, settingsFile);
+                    if (catalog._workspaces.Values.Any(other => workspace.Identity == other.Identity || Overlaps(root, other.Root)))
+                        throw new WorkspaceException("Workspace roots must be distinct and must not contain one another.");
 
-                if (project.Workspaces.Length > 1 && Path.Exists(Path.Combine(root, ".git")))
-                {
-                    var common = await GitWorktree.CommonDirectoryAsync(root, token);
-                    if (repository is not null && !ProjectWorkspace.SamePath(common, repository))
-                        throw new WorkspaceException("Worktrees of a project must belong to the same repository.");
-                    repository = common;
+                    if (Path.Exists(Path.Combine(root, ".git")))
+                    {
+                        ProjectWorkspace.RejectLinksInPath(Path.Combine(root, ".git"));
+                        var common = await GitWorktree.CommonDirectoryAsync(root, token);
+                        if (repository is not null && !ProjectWorkspace.SamePath(common, repository))
+                            throw new WorkspaceException("Worktrees of a project must belong to the same repository.");
+                        repository = common;
+                    }
+                    var revision = await workspace.CaptureRevisionAsync(token);
+                    catalog._workspaces.Add(key, workspace);
+                    targets.Add(new(new(project.Id.Value, definition.Id.Value), root, revision.Head));
                 }
-                catalog._workspaces.Add(key, workspace);
+                catch (Exception error) when (error is WorkspaceException or IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    var reason = error is WorkspaceException ? error.Message : "Cannot inspect this workspace directory.";
+                    throw new WorkspaceException($"{item}.root: {reason}");
+                }
             }
         }
-        return ids.Count > 0 ? catalog : throw new WorkspaceException("At least one project is required.");
+        if (ids.Count == 0)
+            throw new WorkspaceException("projects requires at least one project.");
+        catalog.Targets = targets.ToImmutable();
+        return catalog;
     }
 
     private static bool ValidId(string? id)
