@@ -37,6 +37,8 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
     private readonly WorkspaceSessions _sessions;
     private sealed record Services(BashRunner Bash, PatchService Patches, LocalRecoverySession Recovery);
     private readonly Dictionary<ProjectWorkspace, Services> _services;
+    private readonly List<WorkspaceWriter> _writers = [];
+    private readonly bool _readOnly;
     private readonly CancellationTokenSource _stopping = new();
     private readonly Lazy<Task> _shutdown;
 
@@ -46,25 +48,47 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
 
     internal ExecutionRuntime(WorkspaceCatalog catalog, string bashPath, int capacity, TimeSpan idleTimeout,
         Func<PatchCommitStage, int, Task>? patchCheckpoint = null,
-        Func<RecoveryManifestReplacementStage, string, Task>? replacementCheckpoint = null)
+        Func<RecoveryManifestReplacementStage, string, Task>? replacementCheckpoint = null, bool readOnly = false)
     {
         _catalog = catalog;
         _sessions = new WorkspaceSessions(catalog, capacity, idleTimeout);
         _shutdown = new Lazy<Task>(StopAsync);
         _services = [];
-        foreach (var (workspace, location) in catalog.Workspaces)
+        _readOnly = readOnly;
+        if (readOnly)
+            return;
+
+        try
         {
-            var store = new RecoveryStore(RunId, location, replacementCheckpoint: replacementCheckpoint);
-            var patches = new PatchService(workspace, store, _stopping.Token, patchCheckpoint);
-            var recovery = new LocalRecoverySession(workspace, patches, store, _stopping.Token);
-            _services.Add(workspace, new Services(new BashRunner(workspace, bashPath, Activity, _stopping.Token), patches, recovery));
+            foreach (var (workspace, location) in catalog.Workspaces)
+            {
+                var writer = WorkspaceWriter.Acquire(workspace);
+                _writers.Add(writer);
+                var store = new RecoveryStore(RunId, location, replacementCheckpoint: replacementCheckpoint);
+                var patches = new PatchService(workspace, store, _stopping.Token, patchCheckpoint) { Writer = writer };
+                var recovery = new LocalRecoverySession(workspace, patches, store, _stopping.Token);
+                var bash = new BashRunner(workspace, bashPath, Activity, _stopping.Token, writer);
+                _services.Add(workspace, new Services(bash, patches, recovery));
+            }
         }
+        catch
+        {
+            ReleaseWriters();
+            throw;
+        }
+    }
+
+    private void RequireWriter()
+    {
+        if (_readOnly)
+            throw new WorkspaceException("This execution runtime is read-only.");
     }
 
     // Only the local host receives a recovery coordinator. Sessions cannot approve an inverse patch.
     internal LocalRecoverySession Recovery(ProjectId project, WorkspaceId workspace)
     {
         ObjectDisposedException.ThrowIf(_stopping.IsCancellationRequested, this);
+        RequireWriter();
         return _services[_catalog.Resolve(project, workspace)].Recovery;
     }
 
@@ -73,6 +97,8 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
     {
         token.ThrowIfCancellationRequested();
         caller.Validate();
+        if (access != SessionAccess.ReadOnly)
+            RequireWriter();
         var grant = access == SessionAccess.ReadOnly ? null
             : new SessionGrant(access, await _catalog.Resolve(project, workspace).CaptureRevisionAsync(token));
         token.ThrowIfCancellationRequested();
@@ -123,12 +149,25 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
 
     private async Task StopAsync()
     {
-        await Task.WhenAll(_sessions.DisposeAsync().AsTask(), _stopping.CancelAsync());
-        // A local restore can be finishing installation after all work sessions have drained.
-        foreach (var workspace in _services.Keys)
+        try
         {
-            using var lease = await workspace.Mutations.EnterAsync();
+            await Task.WhenAll(_sessions.DisposeAsync().AsTask(), _stopping.CancelAsync());
         }
+        finally
+        {
+            // A local restore can be finishing installation after all work sessions have drained.
+            foreach (var workspace in _services.Keys)
+            {
+                using var lease = await workspace.Mutations.EnterAsync();
+            }
+            ReleaseWriters();
+        }
+    }
+
+    private void ReleaseWriters()
+    {
+        foreach (var writer in _writers)
+            writer.Dispose();
         _stopping.Dispose();
     }
 

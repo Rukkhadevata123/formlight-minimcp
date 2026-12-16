@@ -10,7 +10,8 @@ namespace MiniMcp.Services.Processes;
 internal sealed record BashResult([property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? ExitCode,
     string Stdout, string Stderr, bool TimedOut, bool OutputTruncated);
 
-internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, BashActivity activity, CancellationToken stopping)
+internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, BashActivity activity, CancellationToken stopping,
+    WorkspaceWriter? writer = null)
 {
     private const int OutputLimit = 16_000;
     private static readonly UTF8Encoding Utf8 = new(false);
@@ -26,7 +27,7 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
         using var call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping);
         var progress = execution?.Progress;
         var invocation = new BashInvocation(progress?.Key.CallId ?? Guid.NewGuid(), workdir, command, false, Stopwatch.GetTimestamp());
-        SemaphoreSlimExtensions.Lease? lease = null;
+        ProjectWorkspace.Mutation? lease = null;
         var startedAt = invocation.Since;
         var executed = false;
         BashResult? result = null;
@@ -35,9 +36,10 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
         try
         {
             activity.Update(invocation);
-            lease = await workspace.EnterMutationAsync(execution?.Target, call.Token, progress);
+            lease = await workspace.EnterMutationAsync(execution?.Target, writer, call.Token, progress);
             var start = ProcessGroup.CreateShell(bashPath, workspace.ResolveDirectory(workdir),
                 """IFS= read -r -d '' script || exit 125; exec "$BASH" --noprofile --norc -c "$script" </dev/null""");
+            lease.Writer.ConfigureShell(start);
             startedAt = Stopwatch.GetTimestamp();
             executed = true;
             progress?.Phase = CallPhase.Starting;

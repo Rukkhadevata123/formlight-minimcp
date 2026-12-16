@@ -18,13 +18,16 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter patch_f
 
 所有检查都使用独立的临时目录，按需创建项目、v2 配置、凭据与恢复目录，不接触用户的 MiniMcp 配置。`read_file`、`bash`、`apply_patch` 与 `access` 使用官方 MCP SDK 客户端通过真实 HTTP 往返验证，协商协议版本为 `2026-07-28`。
 
-`sessions`、`execution` 和 `workspace_patches` 需要能从 `PATH` 调用 Git。各组独立创建临时仓库、两个关联 worktree 和一个普通目录，使用内存项目清单直接调用 Runtime 的 C# 接口。现有 v2 配置与 MCP 工具仍使用单项目。
+`sessions`、`execution`、`workspace_patches` 和 `ownership` 需要能从 `PATH` 调用 Git。各组独立创建临时仓库、两个关联 worktree 和一个普通目录，使用内存项目清单直接调用 Runtime 的 C# 接口。现有 v2 配置与 MCP 工具仍使用单项目。
 
 单独运行 `--filter execution` 可重放 `ExecutionScript.cs` 中读取断言、选择预设命令的场景。`ExecutionChecks.cs` 用标记文件控制两个 worktree 的完成顺序。`--filter workspace_patches` 重放读取、预演、提交、运行测试和核对记录的流程。`WorkspacePatchChecks.cs` 另从本机宿主确认反向补丁，核对两边的 Git 状态、文件字节和备份。测试无需模型、HTTP 服务或隧道。
 
 ```powershell
 dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter workspace_patches
+dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter ownership
 ```
+
+`ownership` 启动独立测试宿主，两端对同一目录使用不同配置和恢复目录。可写的 `ExecutionRuntime` 从启动到收尾持续持有写入权，显式只读实例不申请写入权。测试通过管道控制停服和强制退出时机，检查临时子进程的 PID、标记文件以及中断的恢复记录。现有单项目入口和离线恢复按单次操作申请写入权。
 
 | `--filter` | 覆盖范围 |
 | --- | --- |
@@ -32,6 +35,7 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter workspa
 | `sessions` | 两个 worktree 和一个普通目录的四会话并发读取，项目、工作区、身份与对话校验，容量、空闲过期、取消、关闭与重启隔离 |
 | `execution` | 只读权限、同名工具乱序完成、跨工作区并行与同目录排队、按调用取消、目录替换与 Git 分支或 detached HEAD 变化、启动失败、非零退出、双流截断、超时和进程清理 |
 | `workspace_patches` | Bash 与补丁分别授权、同目录排队取消、双 worktree 修改同一行与单侧恢复、工作区归属与旧记录拒绝、安装前后取消、清单更新失败、回滚冲突、观察者异常与停服收尾 |
+| `ownership` | 跨进程写入互斥、只读接入、离线确认、目录改名、双 worktree 并行、启动失败回滚、停服收尾、强制退出后检查子进程与未决记录、重新取得写入权 |
 | `bash` | Git 与文本搜索、工作目录校验、双流截断、超时、客户端取消、停服及子进程组 / Job Object 清理 |
 | `configuration` | v2 路径解析、SHA-256 文件修订、并发保存冲突与无效草稿校验 |
 | `apply_patch` | SDK 补丁预演与提交、UTF-8 BOM / 行尾 / Linux 权限字节核对、移动与删除，以及恢复前文件或备份变化检测 |

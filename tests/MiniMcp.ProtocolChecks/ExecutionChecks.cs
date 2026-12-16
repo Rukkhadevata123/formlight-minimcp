@@ -19,6 +19,7 @@ internal static class ExecutionChecks
         var catalog = await roots.CreateCatalogAsync(token);
         await SeedAsync(roots.FirstRoot, FirstAssertion, token);
         await SeedAsync(roots.SecondRoot, SecondAssertion, token);
+        await CheckStartFailureAsync(catalog, roots, token);
         await using var runtime = new ExecutionRuntime(catalog, BashExecutable.Find(null), 12, TimeSpan.FromMinutes(5));
         runtime.Activity.Changed += () => throw new InvalidOperationException("Observer failure");
         await CheckAccessAsync(runtime, roots, token);
@@ -30,7 +31,6 @@ internal static class ExecutionChecks
         await CheckCancellationAsync(runtime, roots.FirstRoot, a, shared, token);
         await CheckCloseAsync(runtime, roots.FirstRoot, shared, token);
         await CheckResultsAsync(plain, token);
-        await CheckStartFailureAsync(catalog, roots, token);
         await CheckBranchAsync(runtime, roots, a, shared, token);
         await CheckReplacementAsync(roots, plain, token);
         await CheckShutdownAsync(runtime, roots.SecondRoot, b, token);

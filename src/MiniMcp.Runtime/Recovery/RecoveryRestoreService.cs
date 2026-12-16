@@ -80,7 +80,7 @@ internal sealed class RecoveryRestoreService
         ArgumentNullException.ThrowIfNull(preparation);
         preparation.Validate(this);
 
-        using var lease = await _workspace.EnterMutationAsync(preparation.Plan.Target, cancellationToken);
+        using var lease = await _workspace.EnterMutationAsync(preparation.Plan.Target, _patches.Writer, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         preparation.Start(this);
 

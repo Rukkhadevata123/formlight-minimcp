@@ -18,9 +18,11 @@ if (args is ["tunnel", "--no-autoupdate", "run", "--token-file", var marker])
     return await AccessChecks.RunConnectorFixtureAsync(marker);
 if (args is ["--cleanup-fixture", .. var webArgs])
     return await ManagementChecks.RunBrowserHostAsync(webArgs);
+if (args is ["--ownership-fixture", var file, var scenario])
+    return await OwnershipHost.RunAsync(file, scenario);
 
-string[] groups = [testName, "sessions", "execution", "workspace_patches", "bash", "configuration", "apply_patch", "patch_faults",
-    "access", "tunnel", "management", "settings_recovery"];
+string[] groups = [testName, "sessions", "execution", "workspace_patches", "ownership", "bash", "configuration",
+    "apply_patch", "patch_faults", "access", "tunnel", "management", "settings_recovery"];
 if (args is ["--filter", var group] && groups.Contains(group))
 {
     groups = [group];
@@ -40,9 +42,8 @@ try
         Console.WriteLine($"RUN {name}");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         await CheckGroupAsync(fixture.CreateSubdirectory(name), name, deadline.Token);
-        Console.WriteLine(name is "sessions" or "execution" or "workspace_patches" or "configuration" or "patch_faults"
-            or "management" or "settings_recovery"
-            ? $"PASS {name}" : $"PASS {name} (Streamable HTTP {protocolVersion})");
+        Console.WriteLine(name is "read_file" or "bash" or "apply_patch" or "access" or "tunnel"
+            ? $"PASS {name} (Streamable HTTP {protocolVersion})" : $"PASS {name}");
     }
 }
 catch (Exception error)
@@ -79,6 +80,11 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
     if (group == "workspace_patches")
     {
         await WorkspacePatchChecks.RunAsync(fixture, cancellationToken);
+        return;
+    }
+    if (group == "ownership")
+    {
+        await OwnershipChecks.RunAsync(fixture, cancellationToken);
         return;
     }
     var project = fixture.CreateSubdirectory("project").FullName;

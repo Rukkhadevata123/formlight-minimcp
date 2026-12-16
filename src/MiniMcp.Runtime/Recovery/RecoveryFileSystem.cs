@@ -99,6 +99,28 @@ internal static partial class RecoveryFileSystem
         return Identity(handle, directory: true);
     }
 
+    internal static SafeFileHandle LockWorkspaceDirectory(string path, RecoveryFileIdentity expected)
+    {
+        var handle = LinuxFile.Open(path, directory: true);
+        try
+        {
+            if (Identity(handle, directory: true) != expected)
+                throw new WorkspaceConflictException("The workspace directory changed during acquisition.");
+            if (Flock(handle, 2 | 4) != 0) // LOCK_EX | LOCK_NB
+            {
+                const int wouldBlock = 11; // EWOULDBLOCK on Linux x64 and arm64
+                var error = Marshal.GetLastPInvokeError();
+                throw error == wouldBlock ? new WorkspaceBusyException() : Failure("Lock workspace directory", error);
+            }
+            return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+
     public static void Lock(FileStream stream)
     {
         // Windows OpenFile already denies sharing; Linux locks coordinate cooperating MiniMcp writers.

@@ -14,6 +14,7 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
     Func<PatchCommitStage, int, Task>? checkpoint = null)
 {
     internal string ProjectRoot => workspace.Root;
+    internal WorkspaceWriter? Writer { get; init; }
     internal bool OwnsWorkspace(ProjectWorkspace candidate)
     {
         return ReferenceEquals(workspace, candidate);
@@ -39,7 +40,7 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
         using var call = CancellationTokenSource.CreateLinkedTokenSource(token, stopping);
         var progress = execution?.Progress;
         var target = execution?.Target ?? await workspace.CaptureRevisionAsync(call.Token);
-        using var lease = await workspace.EnterMutationAsync(target, call.Token, progress);
+        using var lease = await workspace.EnterMutationAsync(target, Writer, call.Token, progress);
         progress?.Phase = CallPhase.Running;
         var plan = await PrepareAsync(patch, target, call.Token);
         var preview = PatchDiffBuilder.Create(plan, call.Token);

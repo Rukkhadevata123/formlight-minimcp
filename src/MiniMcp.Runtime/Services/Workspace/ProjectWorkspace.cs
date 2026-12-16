@@ -88,23 +88,41 @@ internal sealed partial class ProjectWorkspace(string root, string settingsFile)
         return new WorkspaceRevision(Identity, head);
     }
 
-    internal async ValueTask<SemaphoreSlimExtensions.Lease> EnterMutationAsync(WorkspaceRevision? target,
+    internal sealed class Mutation(SemaphoreSlimExtensions.Lease lease, WorkspaceWriter writer, bool ownsWriter) : IDisposable
+    {
+        internal WorkspaceWriter Writer => writer;
+
+        public void Dispose()
+        {
+            if (ownsWriter)
+                writer.Dispose();
+            lease.Dispose();
+        }
+    }
+
+    internal async ValueTask<Mutation> EnterMutationAsync(WorkspaceRevision? target, WorkspaceWriter? writer,
         CancellationToken token, CallProgress? progress = null)
     {
         progress?.Phase = CallPhase.Queued;
         var lease = await Mutations.EnterAsync(token);
+        var ownsWriter = writer is null;
         try
         {
             progress?.Phase = CallPhase.Checking;
             token.ThrowIfCancellationRequested();
+            // Standalone operations (including offline restore) acquire only for this mutation.
+            writer ??= WorkspaceWriter.Acquire(this);
+            writer.Validate(this);
             if (target is null)
                 VerifyIdentity();
             else
                 await target.VerifyAsync(this, token);
-            return lease;
+            return new Mutation(lease, writer, ownsWriter);
         }
         catch
         {
+            if (ownsWriter)
+                writer?.Dispose();
             lease.Dispose();
             throw;
         }

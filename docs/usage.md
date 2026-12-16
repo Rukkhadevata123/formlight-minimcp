@@ -118,6 +118,7 @@ minimcp run [--config <path>]
 | `timeout_seconds` | int | `30` | 执行超时秒数，范围 `1`–`600`。 |
 
 - 同一运行实例中的 `bash` 与 `apply_patch` 共享工作区变更锁，按序排队执行。
+- 现有单项目服务在执行 Bash、补丁预演、提交或确认恢复时，按工作区目录申请跨进程写入权。其他配合该约定的进程占用目录时，操作会直接被拒绝。查看文件和恢复记录仍可用。服务空闲时不会持续占用写入权。
 - 返回结构包含 `exitCode`（超时时为 `null`）、`stdout`、`stderr`、`timedOut`、`outputTruncated`。`stdout` 与 `stderr` 各自最多保留 **16,000 个 UTF-16 字符**。
 - 命令结束、超时、客户端取消或服务正常停服时，会自动终止同进程组（Linux `setsid`）或 Job Object（Windows）中的子进程。
 - **注意**：通过 `bash` 或 Git 命令修改文件不会生成补丁恢复记录，恢复责任由调用方承担。
