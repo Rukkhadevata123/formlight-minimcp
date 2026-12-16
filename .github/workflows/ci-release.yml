@@ -87,6 +87,7 @@ jobs:
           ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -PortConflict
           ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -SettingsRecovery
           ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -WorkspaceSessions
+          ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -Worktrees
           ./tests/browser-check.ps1 -Configuration Release -CleanupFault
 
       - name: Upload verified archive

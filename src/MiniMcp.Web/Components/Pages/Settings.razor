@@ -5,7 +5,13 @@
 
 <NavigationLock ConfirmExternalNavigation="Dirty" OnBeforeInternalNavigation="BeforeNavigationAsync" />
 <ConsoleShell State="@Snapshot.Status.ToString()" StatusText="@Snapshot.StatusText" ProtectDraftNavigation="true">
-    <h1>运行配置</h1>
+    <div class="section-header">
+        <h1>运行配置</h1>
+        @if (_document?.Revision is not null && !_busy && !Dirty && _path == Controller.SelectedFile)
+        {
+            <a id="manage-worktrees" href="/worktrees" data-enhance-nav="false">管理 Git worktree →</a>
+        }
+    </div>
     <section class="panel">
         <label class="settings-label" for="settings-path">配置文件</label>
         <div class="value-line">

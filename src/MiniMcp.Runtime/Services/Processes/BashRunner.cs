@@ -13,7 +13,6 @@ internal sealed record BashResult([property: JsonIgnore(Condition = JsonIgnoreCo
 internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, BashActivity activity, CancellationToken stopping,
     WorkspaceWriter? writer = null)
 {
-    private const int OutputLimit = 16_000;
     private static readonly UTF8Encoding Utf8 = new(false);
 
     internal async Task<BashResult> RunAsync(string command, string workdir, int timeoutSeconds,
@@ -87,8 +86,8 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
         progress?.Cleanup = ProcessCleanup.Unconfirmed;
         SafeFileHandle? job = null;
         using var drain = new CancellationTokenSource();
-        var stdout = CaptureAsync(process.StandardOutput, drain.Token);
-        var stderr = CaptureAsync(process.StandardError, drain.Token);
+        var stdout = ProcessOutput.CaptureAsync(process.StandardOutput, drain.Token);
+        var stderr = ProcessOutput.CaptureAsync(process.StandardError, drain.Token);
         int? exitCode = null;
         try
         {
@@ -127,22 +126,5 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
         var (output, outputTruncated) = await stdout;
         var (error, errorTruncated) = await stderr;
         return new BashResult(exitCode, output, error, exitCode is null, outputTruncated || errorTruncated);
-    }
-
-    private static async Task<(string Text, bool Truncated)> CaptureAsync(StreamReader reader, CancellationToken token)
-    {
-        var text = new StringBuilder();
-        var buffer = new char[4096];
-        var truncated = false;
-        int count;
-        while ((count = await reader.ReadAsync(buffer.AsMemory(), token)) != 0)
-        {
-            var keep = Math.Min(count, OutputLimit - text.Length);
-            text.Append(buffer, 0, keep);
-            truncated |= keep < count;
-        }
-        if (truncated && text.Length > 0 && char.IsHighSurrogate(text[^1]))
-            text.Length--;
-        return (text.ToString(), truncated);
     }
 }

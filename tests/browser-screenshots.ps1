@@ -1,6 +1,6 @@
 # Run through browser-check.ps1. Capture real pages from an isolated host with two sample repositories.
 function Initialize-ScreenshotProjects {
-    if (Test-Path -LiteralPath $ScreenshotDirectory) { throw 'Choose a new directory for the six screenshots.' }
+    if (Test-Path -LiteralPath $ScreenshotDirectory) { throw 'Choose a new directory for the screenshots.' }
     $null = New-Item -ItemType Directory -Path $ScreenshotDirectory
     foreach ($name in @('notes', 'handbook')) {
         $root = $fixture.CreateSubdirectory($name).FullName
@@ -9,6 +9,10 @@ function Initialize-ScreenshotProjects {
         [IO.File]::WriteAllText((Join-Path $root 'README.md'), "# $name`n`nGetting started`n")
     }
     $notes = $fixture.CreateSubdirectory('notes')
+    git -C $notes.FullName add README.md
+    if ($LASTEXITCODE) { throw 'Cannot stage the sample README.' }
+    git -C $notes.FullName -c user.name=Fixture -c user.email=test@example.invalid commit -q -m 'Initial notes'
+    if ($LASTEXITCODE) { throw 'Cannot create the sample commit.' }
     $scripts = $notes.CreateSubdirectory('scripts')
     [IO.File]::WriteAllText((Join-Path $scripts.FullName 'check.sh'),
         "set -eu`ntest -s README.md`ntest -s preferences.json`nwhile [[ ! -f release ]]; do sleep 0.1; done`n")
@@ -116,4 +120,18 @@ function Save-DocumentationScreenshots($Tab, [string]$RunId) {
     $null = Invoke-Cdp $Tab.Socket 'Page.navigate' @{url="$webUrl/settings"}
     $null = Wait-Page $Tab 'document.querySelectorAll(".project-entry").length===2 && document.querySelector(".validation")?.innerText.includes("handbook/main")' 'two configured workspaces'
     Save-ConsolePage $Tab settings
+    $null = Eval $Tab 'document.querySelector("#manage-worktrees").click()'
+    $null = Wait-Page $Tab 'document.querySelector("#worktree-source")?.value==="notes/main"' 'worktree manager'
+    $null = Eval $Tab @'
+    (() => {
+        for (const [name,value] of [["id","docs"],["branch","task/docs"],["path","./notes-docs"]]) {
+            const input = document.querySelector("#worktree-"+name);
+            input.value = value;
+            input.dispatchEvent(new Event("input",{bubbles:true}));
+        }
+        document.querySelector("#preview-worktree").click();
+    })()
+'@
+    $null = Wait-Page $Tab 'document.querySelector("#worktree-plan")?.innerText.includes("task/docs")' 'worktree preview'
+    Save-ConsolePage $Tab worktrees
 }

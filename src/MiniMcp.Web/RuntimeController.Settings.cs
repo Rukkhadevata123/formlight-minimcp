@@ -35,21 +35,26 @@ internal sealed partial class RuntimeController
             if (_snapshot.SettingsVersion != expectedVersion)
                 throw new ConfigurationConflictException();
             var saved = await store.SaveSettingsAsync(draft, token);
-            SelectedFile = saved.FilePath;
-            _maintenance = null;
-            lock (_updates)
-            {
-                Broadcast(_snapshot with
-                {
-                    SettingsVersion = expectedVersion + 1,
-                    PendingChanges = _activeDocument is null ? [] : CompareSettings(_activeDocument, saved)
-                });
-            }
+            PublishSettings(saved);
             return saved;
         }
         finally
         {
             _commands.Release();
+        }
+    }
+
+    private void PublishSettings(SettingsDocument saved)
+    {
+        SelectedFile = saved.FilePath;
+        _maintenance = null;
+        lock (_updates)
+        {
+            Broadcast(_snapshot with
+            {
+                SettingsVersion = _snapshot.SettingsVersion + 1,
+                PendingChanges = _activeDocument is null ? [] : CompareSettings(_activeDocument, saved)
+            });
         }
     }
 

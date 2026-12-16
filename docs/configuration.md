@@ -85,7 +85,9 @@ MiniMcp 使用一份 v3 JSON 文件 `settings.json` 保存项目和工作区清�
 }
 ```
 
-可先在 `formlight-minimcp` 仓库内运行 `git worktree add -b feature/webui ../minimcp-webui main`，再登记新目录。同一项目下的 Git 工作区须来自同一仓库。只会开放显式登记的目录，移除登记保留原目录和分支。普通目录无需 Git。
+可先在 `formlight-minimcp` 仓库内运行 `git worktree add -b feature/webui ../minimcp-webui main`，再登记新目录，也可按[使用指南](usage.md)在本机管理页创建并登记。两种方式都使用相同的 v3 字段。同一项目下的 Git 工作区须来自同一仓库。只会开放显式登记的目录，解除登记保留原目录和分支。普通目录无需 Git。
+
+管理页为自己创建的工作区在配置文件旁写入 `.minimcp-worktree-<编号>.json`，并将对应编号写入 Git 关联工作区的管理目录。它们用于核对来源和实际目录身份。配置下载不包含这些文件。手工登记、凭据缺失、目录被替换或归属不匹配时，管理页不会移除磁盘目录。
 
 在两个对话中分别选择 `minimcp/webui` 和 `folio/main`，每个对话独立打开工作会话。所有项目共用认证、Bash 程序、恢复目录和配额。每个通过认证的客户端都可访问清单里的全部项目。
 

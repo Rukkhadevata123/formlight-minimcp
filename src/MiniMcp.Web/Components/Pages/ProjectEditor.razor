@@ -33,7 +33,7 @@
                     <label>工作区目录<input class="workspace-root" value="@item.Root" placeholder="./my-project"
                         @oninput="e => UpdateWorkspaceAsync(index, row, Projects[index].Workspaces[row] with { Root = Text(e) })" /></label>
                     <button class="secondary compact remove-workspace"
-                        @onclick="() => SetWorkspacesAsync(index, Projects[index].Workspaces.RemoveAt(row))">移除工作区</button>
+                        @onclick="() => SetWorkspacesAsync(index, Projects[index].Workspaces.RemoveAt(row))">解除登记</button>
                 </div>
             }
             <button class="secondary compact add-workspace"

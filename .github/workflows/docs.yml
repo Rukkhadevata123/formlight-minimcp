@@ -103,7 +103,7 @@ jobs:
           grep -Fq "<link>${base}</link>" feed.xml
           grep -Fq "<loc>${base}docs/usage.html</loc>" sitemap.xml
           jq -e 'any(.documents[]; .title == "使用指南")' search-index.json
-          for image in overview overview-dark overview-bash logs settings recovery; do
+          for image in overview overview-dark overview-bash logs settings recovery worktrees; do
             test -s "docs/images/$image.png"
             grep -Fq "href=\"./docs/images/$image.png\"" README.html
           done

@@ -10,7 +10,7 @@ if (args is ["--ownership-fixture", var file, var scenario])
     return await OwnershipHost.RunAsync(file, scenario);
 
 string[] groups = ["read_file", "sessions", "execution", "workspace_patches", "ownership", "mcp_sessions", "bash", "configuration",
-    "apply_patch", "patch_faults", "access", "tunnel", "management", "settings_recovery"];
+    "apply_patch", "patch_faults", "access", "tunnel", "management", "settings_recovery", "worktrees"];
 if (args is ["--filter", var group] && groups.Contains(group))
 {
     groups = [group];
@@ -80,6 +80,11 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
         return;
     }
     var (configuration, credential) = await files.PrepareLocalAsync(store, cancellationToken);
+    if (group == "worktrees")
+    {
+        await ManagementChecks.CheckWorktreesAsync(store, settings, fixture, cancellationToken);
+        return;
+    }
     if (group == "mcp_sessions")
     {
         await McpWorkspaceChecks.RunAsync(fixture.CreateSubdirectory("local"), store,

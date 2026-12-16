@@ -284,7 +284,13 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; cursor: pointer; 
 .project-editor .project-id { max-width: 23rem; }
 .add-workspace { margin-top: .85rem; }
 .workspace-picker { margin: 0 0 .75rem; }
+.worktree-create .workspace-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 2fr); margin: .8rem 0; }
+.worktree-create label { display: grid; gap: .35rem; min-width: 0; }
+.worktree-create legend, .worktree-review h3 { font-size: 15px; font-weight: 650; }
+#worktree-plan { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 1rem; }
+.worktree-review pre { padding: .75rem; background: var(--subtle); border-radius: 6px; overflow: auto; max-height: 26rem; font: 13px/1.6 var(--mono); }
 @media (max-width: 760px) {
+    .worktree-create .workspace-entry { grid-template-columns: minmax(0, 1fr); }
     .project-header, .workspace-entry, .workspace-list li, .session-row { grid-template-columns: minmax(0, 1fr); }
     .log-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .log-toolbar label:first-child { grid-column: 1 / -1; }

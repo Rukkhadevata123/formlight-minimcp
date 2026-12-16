@@ -1,12 +1,13 @@
 param(
     [switch]$ManagedTunnel, [switch]$PortConflict, [switch]$CleanupFault, [switch]$SettingsRecovery, [switch]$WorkspaceSessions,
+    [switch]$Worktrees,
     [string]$ChromePath = "$env:ProgramFiles/Google/Chrome/Application/chrome.exe",
     [string]$PublishedWebPath,
     [string]$ScreenshotDirectory,
     [ValidateSet('Debug','Release')][string]$Configuration = 'Debug'
 )
 $ErrorActionPreference = 'Stop'
-$scenarios = @('ManagedTunnel', 'PortConflict', 'CleanupFault', 'SettingsRecovery', 'WorkspaceSessions', 'ScreenshotDirectory').Where({
+$scenarios = @('ManagedTunnel', 'PortConflict', 'CleanupFault', 'SettingsRecovery', 'WorkspaceSessions', 'Worktrees', 'ScreenshotDirectory').Where({
     $PSBoundParameters[$_]
 })
 if ($scenarios.Count -gt 1) {
@@ -52,7 +53,7 @@ try {
         $model = Get-Content -LiteralPath (Join-Path $repo 'examples/settings.multi.json') -Raw | ConvertFrom-Json -AsHashtable
         $model.port = $mcpPort
     }
-    if ($WorkspaceSessions) {
+    if ($WorkspaceSessions -or $Worktrees) {
         . (Join-Path $PSScriptRoot 'browser-sessions.ps1')
         Add-SessionWorktrees
     }
@@ -194,6 +195,10 @@ try {
         Test-WorkspaceSessions $a $b $runId
         return
     }
+    if ($Worktrees) {
+        . (Join-Path $PSScriptRoot 'browser-worktrees.ps1')
+        return
+    }
     if ($ScreenshotDirectory) {
         Save-DocumentationScreenshots $a $runId
         return
@@ -250,8 +255,8 @@ finally {
     }
     $path = $fixture.FullName
     if ([IO.Path]::GetDirectoryName($path) -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath())) {
-        $objects = Join-Path $path 'repo/.git/objects'
-        if ($WorkspaceSessions -and (Test-Path -LiteralPath $objects)) {
+        $objects = Join-Path $path $(if ($ScreenshotDirectory) { 'notes/.git/objects' } else { 'repo/.git/objects' })
+        if (($WorkspaceSessions -or $Worktrees -or $ScreenshotDirectory) -and (Test-Path -LiteralPath $objects)) {
             Get-ChildItem -LiteralPath $objects -File -Recurse -Force | ForEach-Object { $_.IsReadOnly = $false }
         }
         $cleanup = [Diagnostics.Stopwatch]::StartNew()

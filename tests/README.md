@@ -18,7 +18,7 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter patch_f
 
 所有检查都使用独立的临时目录，按需创建项目、v3 配置、凭据与恢复目录，不接触用户的 MiniMcp 配置。`read_file`、`mcp_sessions`、`bash`、`apply_patch`、`access`、`tunnel` 和 `management` 使用官方 MCP SDK 客户端通过真实 HTTP 往返验证，协商协议版本为 `2026-07-28`。
 
-`sessions`、`execution`、`workspace_patches`、`ownership` 和 `mcp_sessions` 需要能从 `PATH` 调用 Git。各组独立创建临时仓库、两个关联 worktree 和一个普通目录。`mcp_sessions` 将清单写入实际的 v3 配置，重新加载后使用两个 SDK 客户端访问同一端点。
+`sessions`、`execution`、`workspace_patches`、`ownership`、`mcp_sessions` 和 `worktrees` 需要能从 `PATH` 调用 Git。各组独立创建临时仓库、两个关联 worktree 和一个普通目录。`mcp_sessions` 将清单写入实际的 v3 配置，重新加载后使用两个 SDK 客户端访问同一端点。
 
 单独运行 `--filter execution` 可重放 `ExecutionScript.cs` 中读取断言、选择预设命令的场景。`ExecutionChecks.cs` 用标记文件控制两个 worktree 的完成顺序。`--filter workspace_patches` 重放读取、预演、提交、运行测试和核对记录的流程。`WorkspacePatchChecks.cs` 另从本机宿主确认反向补丁，核对两边的 Git 状态、文件字节和备份。测试无需模型、HTTP 服务或隧道。
 
@@ -26,6 +26,7 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter patch_f
 dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter workspace_patches
 dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter ownership
 dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter mcp_sessions
+dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter worktrees
 ```
 
 `ownership` 启动独立测试宿主，两端对同一目录使用不同配置和恢复目录。可写的 `ExecutionRuntime` 从启动到收尾持续持有写入权，显式只读实例不申请写入权。测试通过管道控制停服和强制退出时机，检查临时子进程的 PID、标记文件以及中断的恢复记录。离线恢复在确认时申请写入权。
@@ -48,6 +49,7 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter mcp_ses
 | `tunnel` | 受管隧道进程的独立启停、大输出、意外退出、手动重试及停服清理，核对两条输出管道的诊断级别、去重、脱敏及运行 ID，验证隧道故障不影响本机 MCP 监听器 |
 | `management` | 管理宿主的启动取消、残留资源清理、过期 `RunId` 防误操作及 100 条日志缓存保留顺序。用 SDK 客户端核对会话快照、身份拒绝、排队和运行中取消、重启后旧调用拒绝、补丁记录关联及导出脱敏 |
 | `settings_recovery` | 切换配置文件、按已显示修订重启生效、停服维护会话共享与外部修订失效处理 |
+| `worktrees` | 临时仓库中核对 Git 起点、分支与路径冲突、登记时的外部修改、重启生效、写入占用、目录替换、凭据丢失、已暂存与未跟踪修改、被忽略文件、特殊索引、Git 锁和移除后分支保留 |
 
 ### 测试入口与文件位置
 
@@ -72,7 +74,7 @@ dotnet format style MiniMcp.slnx --no-restore --verify-no-changes --severity war
 
 ## Windows 浏览器验收
 
-安装 PowerShell 7（`pwsh`）与 Google Chrome 后，在完成上述构建的仓库根目录运行六个端到端浏览器场景。如果 Chrome 不在默认路径，可在任一命令末尾追加 `-ChromePath 'D:\Apps\Chrome\chrome.exe'`。
+安装 PowerShell 7（`pwsh`）与 Google Chrome 后，在完成上述构建的仓库根目录运行七个端到端浏览器场景。如果 Chrome 不在默认路径，可在任一命令末尾追加 `-ChromePath 'D:\Apps\Chrome\chrome.exe'`。
 
 ```powershell
 pwsh -NoProfile -File ./tests/browser-check.ps1
@@ -81,6 +83,7 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -PortConflict
 pwsh -NoProfile -File ./tests/browser-check.ps1 -CleanupFault
 pwsh -NoProfile -File ./tests/browser-check.ps1 -SettingsRecovery
 pwsh -NoProfile -File ./tests/browser-check.ps1 -WorkspaceSessions
+pwsh -NoProfile -File ./tests/browser-check.ps1 -Worktrees
 ```
 
 | 场景参数 | 验证内容 |
@@ -91,6 +94,7 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -WorkspaceSessions
 | `-CleanupFault` | 注入首次清理失败，验证“清理未完成”状态、按 `RunId` 排障及执行残留资源清理后再启动 |
 | `-SettingsRecovery` | 验证项目和工作区增删、分支展示、双标签页修订冲突、离页保护、配置下载、待重启差异、切换恢复对象、重启使旧会话失效，以及 360px 窄屏下的完整反向 diff 阅读与显式确认恢复 |
 | `-WorkspaceSessions` | 两个项目、两个 Git worktree 和四个会话。验证共用目录、分支变更、双标签页重连、取消排队补丁和运行中 Bash、不同日志筛选与脱敏导出、跳转到指定工作区的补丁记录及 360px 布局 |
+| `-Worktrees` | 从设置页预览、取消并确认创建，重启后从新工作区执行 Bash。检查停服前限制、拒绝移除用户创建的目录、预览后新增文件、360px 布局、移除成功后保留分支 |
 
 验收 Release 发布包（除 `-CleanupFault` 使用专用测试宿主外）时，可传入 `-Configuration Release` 与解压后的 `-PublishedWebPath`：
 
@@ -106,4 +110,4 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -Configuration Release -Publishe
 pwsh -NoProfile -File ./tests/browser-check.ps1 -Configuration Release -ScreenshotDirectory ./artifacts/docs-shots
 ```
 
-`browser-screenshots.ps1` 使用[双项目示例](../examples/settings.multi.json)、临时仓库、随机端口和一次性凭据。它通过 MCP 实际读取文件、预演和提交补丁，发起两次 Bash 调用并从概览取消排队的一次。Chrome 按 1366 像素宽和 2 倍像素密度拍摄浅色与深色概览、排队状态、日志筛选、设置和恢复预览。截图前将页面中的本机账号和临时路径替换为示例值，检查敏感内容和布局溢出。检查生成的六张 PNG 后再更新 `docs/images/`，最后用 Folio 的 `--strict-links` 构建文档站。
+`browser-screenshots.ps1` 使用[双项目示例](../examples/settings.multi.json)、临时仓库、随机端口和一次性凭据。它通过 MCP 实际读取文件、预演和提交补丁，发起两次 Bash 调用并从概览取消排队的一次。Chrome 按 1366 像素宽和 2 倍像素密度拍摄浅色与深色概览、排队状态、日志筛选、设置、Git worktree 创建和恢复预览。截图前将页面中的本机账号和临时路径替换为示例值，检查敏感内容和布局溢出。检查生成的七张 PNG 后再更新 `docs/images/`，最后用 Folio 的 `--strict-links` 构建文档站。

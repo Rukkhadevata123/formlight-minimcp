@@ -1,12 +1,18 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using MiniMcp.Services.Processes;
 
 namespace MiniMcp.Services.Workspace;
 
 internal static class GitWorktree
 {
     internal static async Task<string> CommonDirectoryAsync(string root, CancellationToken token)
+    {
+        return (await DirectoriesAsync(root, token)).Common;
+    }
+
+    internal static async Task<(string Common, string Admin)> DirectoriesAsync(string root, CancellationToken token)
     {
         var result = await QueryAsync(root, token, "rev-parse", "--path-format=absolute", "--show-toplevel",
             "--git-common-dir", "--absolute-git-dir");
@@ -27,7 +33,7 @@ internal static class GitWorktree
             if (!ProjectWorkspace.SamePath(Path.GetFullPath(backlink, admin), Path.Combine(root, ".git")))
                 throw new WorkspaceException("The linked worktree belongs to another directory. Check git worktree list.");
         }
-        return common;
+        return (common, admin);
     }
 
     internal static async Task<string?> HeadAsync(string root, CancellationToken token)
@@ -44,7 +50,7 @@ internal static class GitWorktree
             ? head : throw new WorkspaceException("Could not verify the Git worktree HEAD.");
     }
 
-    private static async Task<ProcessTextOutput> QueryAsync(string root, CancellationToken token, params string[] arguments)
+    private static ProcessStartInfo Command(string root, string[] arguments)
     {
         var start = new ProcessStartInfo("git")
         {
@@ -57,20 +63,54 @@ internal static class GitWorktree
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
         // A host launched by Git may inherit a repository unrelated to the selected directory.
-        start.Environment.Remove("GIT_DIR");
-        start.Environment.Remove("GIT_WORK_TREE");
-        start.Environment.Remove("GIT_COMMON_DIR");
+        foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray())
+            start.Environment.Remove(name);
+        start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        start.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        return start;
+    }
 
+    internal static async Task<ProcessTextOutput> QueryAsync(string root, CancellationToken token, params string[] arguments)
+    {
         token.ThrowIfCancellationRequested();
         try
         {
-            var result = await Process.RunAndCaptureTextAsync(start, token);
+            var result = await Process.RunAndCaptureTextAsync(Command(root, arguments), token);
             token.ThrowIfCancellationRequested();
             return result;
         }
         catch (Win32Exception)
         {
             throw new WorkspaceException("Git is required to verify the worktree.");
+        }
+    }
+
+    internal static async Task<string> ReportAsync(string root, CancellationToken token, params string[] arguments)
+    {
+        token.ThrowIfCancellationRequested();
+        using var process = new Process { StartInfo = Command(root, arguments) };
+        try
+        {
+            process.Start();
+        }
+        catch (Win32Exception)
+        {
+            throw new WorkspaceException("无法启动 Git。");
+        }
+        try
+        {
+            var output = ProcessOutput.CaptureAsync(process.StandardOutput, token);
+            await Task.WhenAll(output, process.StandardError.BaseStream.CopyToAsync(Stream.Null, token),
+                process.WaitForExitAsync(token));
+            if (process.ExitCode != 0)
+                throw new WorkspaceException("无法读取 Git 工作区状态或差异。");
+            var (text, truncated) = await output;
+            return truncated ? text + "\n…显示已截断，请在本机核对完整内容。" : text.TrimEnd('\r', '\n');
+        }
+        finally
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
         }
     }
 }

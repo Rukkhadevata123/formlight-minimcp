@@ -46,6 +46,7 @@ public sealed class WorkspaceCatalog
     public ImmutableArray<WorkspaceTarget> Targets { get; private set; }
     internal string SettingsFile { get; }
     internal string RecoveryDirectory { get; }
+    private string? TunnelTokenFile { get; init; }
 
     private WorkspaceCatalog(string settingsFile, string recoveryDirectory)
     {
@@ -95,11 +96,10 @@ public sealed class WorkspaceCatalog
         token.ThrowIfCancellationRequested();
         settingsFile = AbsolutePath(settingsFile);
         recoveryDirectory = AbsolutePath(recoveryDirectory);
-        var credential = LocalCredential.PathFor(settingsFile);
         if (tunnelTokenFile is not null)
             tunnelTokenFile = AbsolutePath(tunnelTokenFile);
 
-        var catalog = new WorkspaceCatalog(settingsFile, recoveryDirectory);
+        var catalog = new WorkspaceCatalog(settingsFile, recoveryDirectory) { TunnelTokenFile = tunnelTokenFile };
         var ids = new HashSet<ProjectId>();
         var targets = ImmutableArray.CreateBuilder<WorkspaceTarget>();
         var index = 0;
@@ -124,14 +124,9 @@ public sealed class WorkspaceCatalog
                 try
                 {
                     var root = ProjectWorkspace.ValidateRoot(AbsolutePath(definition.Root));
-                    if (ProjectWorkspace.ContainsPath(root, settingsFile) || ProjectWorkspace.ContainsPath(root, credential)
-                        || (tunnelTokenFile is not null && ProjectWorkspace.ContainsPath(root, tunnelTokenFile))
-                        || Overlaps(root, recoveryDirectory))
-                    {
-                        throw new WorkspaceException("Keep settings, credentials and recovery storage outside all workspaces.");
-                    }
+                    catalog.CheckLocation(root);
                     var workspace = new ProjectWorkspace(root, settingsFile);
-                    if (catalog._workspaces.Values.Any(other => workspace.Identity == other.Identity || Overlaps(root, other.Root)))
+                    if (catalog._workspaces.Values.Any(other => workspace.Identity == other.Identity))
                         throw new WorkspaceException("Workspace roots must be distinct and must not contain one another.");
 
                     if (Path.Exists(Path.Combine(root, ".git")))
@@ -159,7 +154,21 @@ public sealed class WorkspaceCatalog
         return catalog;
     }
 
-    private static bool ValidId(string? id)
+    /// <summary>Rejects new directories overlapping registered workspaces or the listener's private files.</summary>
+    public void CheckLocation(string root)
+    {
+        root = AbsolutePath(root);
+        if (ProjectWorkspace.ContainsPath(root, SettingsFile) || ProjectWorkspace.ContainsPath(root, LocalCredential.PathFor(SettingsFile))
+            || (TunnelTokenFile is not null && ProjectWorkspace.ContainsPath(root, TunnelTokenFile))
+            || Overlaps(root, RecoveryDirectory))
+        {
+            throw new WorkspaceException("Keep settings, credentials and recovery storage outside all workspaces.");
+        }
+        if (_workspaces.Values.Any(other => Overlaps(root, other.Root)))
+            throw new WorkspaceException("Workspace roots must be distinct and must not contain one another.");
+    }
+
+    internal static bool ValidId(string? id)
     {
         return id is { Length: > 0 and <= 64 } && id[0] is not ('-' or '_')
             && id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '_');

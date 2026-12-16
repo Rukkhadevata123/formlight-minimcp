@@ -10,12 +10,14 @@ namespace MiniMcp.Web;
 
 internal enum RuntimeStatus { Stopped, Starting, Running, Stopping, StartFailed, CleanupRequired }
 
-internal sealed record RunTarget(ImmutableArray<WorkspaceTarget> Workspaces, Uri Endpoint, string AuthenticationMode, Uri? PublicEndpoint,
+internal sealed record RunTarget(WorkspaceCatalog Catalog, Uri Endpoint, string AuthenticationMode, Uri? PublicEndpoint,
     string BashPath, string RecoveryDirectory, bool ManagedTunnelEnabled)
 {
+    internal ImmutableArray<WorkspaceTarget> Workspaces => Catalog.Targets;
+
     internal static RunTarget From(RuntimeConfiguration configuration)
     {
-        return new(configuration.Catalog.Targets, new Uri($"http://127.0.0.1:{configuration.Port}/mcp"), configuration.AuthenticationMode,
+        return new(configuration.Catalog, new Uri($"http://127.0.0.1:{configuration.Port}/mcp"), configuration.AuthenticationMode,
             configuration.PublicEndpoint, configuration.BashPath, configuration.RecoveryDirectory, configuration.ManagedTunnelEnabled);
     }
 }

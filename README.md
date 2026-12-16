@@ -1,6 +1,6 @@
 # MiniMcp
 
-MiniMcp 在 Windows 或 Linux 上运行。用 CLI 或本机 Blazor 管理页启动一次服务，多个对话就能通过同一个 Streamable HTTP 端点分别处理不同项目。需要在同一仓库并行修改时，可为每个任务登记一个已有的 Git worktree。
+MiniMcp 在 Windows 或 Linux 上运行。用 CLI 或本机 Blazor 管理页启动一次服务，多个对话就能通过同一个 Streamable HTTP 端点分别处理不同项目。需要在同一仓库并行修改时，可登记已有的 Git worktree，也可在本机管理页创建新分支和独立目录。
 
 服务提供六个工具。先列出项目并建立工作会话，后续调用带上该会话的三项标识。
 
@@ -124,7 +124,7 @@ dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 [![notes 工作区内 preferences.json 的反向预览与恢复入口](docs/images/recovery.png)](docs/images/recovery.png)
 
 <details>
-<summary>展开查看同目录排队、取消结果、双项目设置与深色概览</summary>
+<summary>展开查看同目录排队、取消结果、双项目设置、Git worktree 与深色概览</summary>
 
 会话 #2 执行检查时，另一个共用目录的会话 #3 正在等待。点会话 #3 旁的“取消调用”只会撤掉这一项。
 
@@ -135,6 +135,10 @@ dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 [![运行日志中选中的补丁记录、已取消的调用和退出码 0](docs/images/logs.png)](docs/images/logs.png)
 
 [![设置页中 notes 和 handbook 的目录与分支校验结果](docs/images/settings.png)](docs/images/settings.png)
+
+在**设置 → 管理 Git worktree** 预览起点提交、分支和目标目录，确认后创建并登记。重启服务后可在另一个对话中打开 `notes/docs`。工作完成后可查看差异并保留目录，或按[清理条件](docs/usage.md)移除由管理页创建的工作区。
+
+[![从 notes/main 创建 task/docs 分支并将新目录登记为 notes/docs](docs/images/worktrees.png)](docs/images/worktrees.png)
 
 [![深色主题下的双项目概览](docs/images/overview-dark.png)](docs/images/overview-dark.png)
 

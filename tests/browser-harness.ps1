@@ -150,6 +150,13 @@ function Eval($Tab, [string]$Expression, [hashtable]$Dialog) {
     return $reply.result.value
 }
 
+function Confirm-Action($Tab, [bool]$Accept, [string]$Selector = '#restore-record', [string]$Type = 'confirm') {
+    $null = Invoke-Cdp $Tab.Socket 'Page.bringToFront'
+    $null = Invoke-Cdp $Tab.Socket 'Page.enable'
+    $jsonSelector = $Selector | ConvertTo-Json -Compress
+    $null = Eval $Tab "document.querySelector($jsonSelector).click()" -Dialog @{type=$Type;accept=$Accept}
+}
+
 function Wait-Page($Tab, [string]$Expression, [string]$Description) {
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     do {

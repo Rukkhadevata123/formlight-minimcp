@@ -38,6 +38,12 @@ internal sealed partial class ProjectWorkspace(string root, string settingsFile)
         var root = Path.TrimEndingDirectorySeparator(path);
         if (!Directory.Exists(root))
             throw new WorkspaceException("The project root must be an existing project directory.");
+        ValidateRootPath(root);
+        return root;
+    }
+
+    internal static void ValidateRootPath(string root)
+    {
         var profile = Path.TrimEndingDirectorySeparator(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         if (SamePath(root, Path.GetPathRoot(root)) || SamePath(root, profile))
             throw new WorkspaceException("Choose a project directory below the filesystem root or home directory.");
@@ -48,7 +54,6 @@ internal sealed partial class ProjectWorkspace(string root, string settingsFile)
                 throw new WorkspaceException("Private directories cannot be registered as workspaces.");
         }
         RejectLinksInPath(root);
-        return root;
     }
 
     internal async Task<ReadResult> ReadFileAsync(string path, int startLine, int? endLine, CancellationToken cancellationToken)

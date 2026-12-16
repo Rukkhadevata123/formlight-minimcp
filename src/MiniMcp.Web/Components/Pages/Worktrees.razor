@@ -1,0 +1,126 @@
+@page "/worktrees"
+@attribute [Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits RuntimePage
+@using MiniMcp.Services.Workspace
+
+<ConsoleShell State="@Snapshot.Status.ToString()" StatusText="@Snapshot.StatusText" PendingRestart="@(!Snapshot.PendingChanges.IsEmpty)">
+    <div class="section-header">
+        <h1>管理 Git worktree</h1>
+        <a href="/settings" data-enhance-nav="false">返回运行配置</a>
+    </div>
+    @if (_message is not null)
+    {
+        <p class="panel @(_error ? "fault" : "")" role="status" id="worktree-message">@_message</p>
+    }
+    <section class="panel">
+        <div class="section-header">
+            <h2>已保存的工作区</h2>
+            <button class="secondary compact" disabled="@_busy" id="reload-worktrees" @onclick="ReloadAsync">重新载入</button>
+        </div>
+        @if (_context is { } context)
+        {
+            <p><code>@context.Document.FilePath</code></p>
+            @if (context.Version != Snapshot.SettingsVersion)
+            {
+                <p class="error">其他页面已保存配置。请重新载入并核对目标。</p>
+            }
+            @if (_target is { } target)
+            {
+                <label class="workspace-picker">选择已有工作区
+                    <select id="worktree-source" disabled="@Disabled" @onchange="Select" value="@target.Key.ToString()">
+                        @foreach (var item in context.Targets.Where(item => item.Head is not null))
+                        {
+                            <option value="@item.Key" selected="@(target.Key == item.Key)">@item.Key</option>
+                        }
+                    </select>
+                </label>
+                <WorkspaceList Targets="@(new[] { target })" />
+                <div class="value-line">
+                    <button id="inspect-worktree" disabled="@Disabled" @onclick="InspectAsync">查看差异与清理条件</button>
+                    <a href="@($"/logs?project={target.Key.ProjectId}&workspace={target.Key.WorkspaceId}")">查看 Bash 退出码与测试记录</a>
+                    <a href="@($"/recovery?workspace={target.Key}")">补丁记录</a>
+                </div>
+            }
+            else
+            {
+                <p>请先在运行配置中登记一个已有 Git 仓库。</p>
+            }
+        }
+    </section>
+    @if (_review is { } review)
+    {
+        <section class="panel worktree-review" id="worktree-review">
+            <div class="section-header">
+                <h2>@review.Key · @WorkspaceList.Reference(review.Head)</h2>
+                <button class="secondary compact" disabled="@_busy" @onclick="Keep">保留工作区</button>
+            </div>
+            <dl>
+                <dt>目录</dt><dd><code>@review.Root</code></dd>
+                <dt>当前提交</dt><dd><code>@review.Commit</code></dd>
+                @if (review.BaseReference is { } reference)
+                {
+                    <dt>合并目标</dt><dd><code>@reference</code></dd>
+                    <dt>未合并提交</dt><dd>@review.Unmerged</dd>
+                }
+            </dl>
+            @if (review.Unmerged > 0)
+            {
+                <p class="error">此分支还有 @review.Unmerged 个提交未合入上面的目标。移除目录后仍可从原分支找回。</p>
+            }
+            <h3>文件状态</h3>
+            @if (review.Changes.Length > 0)
+            {
+                <p class="muted">?? 表示未跟踪，!! 表示被忽略。</p>
+                <pre>@review.Changes</pre>
+            }
+            else
+            {
+                <p>Git 未报告文件变化。</p>
+            }
+            <h3>@(review.BaseReference is null ? "相对当前提交的差异" : "相对创建起点的差异")</h3>
+            <pre>@(review.Diff.Length == 0 ? "已跟踪文件无差异。" : review.Diff)</pre>
+            <p>只想从清单中移除时，在<a href="/settings" data-enhance-nav="false">运行配置</a>里选“解除登记”并保存，磁盘文件会保留。</p>
+            @if (review.Blocker is not null)
+            {
+                <p class="muted" id="removal-blocker">@review.Blocker</p>
+            }
+            else
+            {
+                <p>移除会先保存解除登记的配置，再由 Git 移除这个目录。保留分支和恢复记录。合并、删除分支、提交与推送请另行决定。</p>
+                @if (!Snapshot.CanStart)
+                {
+                    <p class="muted">请在<a href="/">概览</a>中停止服务，等待所有会话和调用结束后再移除。</p>
+                }
+                <button class="danger" id="remove-worktree" disabled="@(Disabled || !Snapshot.CanStart)"
+                        @onclick="() => RemoveAsync(review)">解除登记并移除目录…</button>
+            }
+        </section>
+    }
+    @if (_target is not null)
+    {
+        <fieldset class="panel worktree-create" disabled="@Disabled">
+            <legend>创建 Git worktree</legend>
+            <p>从所选工作区的当前提交建立新分支。未提交的修改留在原目录。目标目录须尚不存在，相对路径以配置文件为准。</p>
+            <div class="workspace-entry">
+                <label>新工作区 ID<input id="worktree-id" @bind="_id" @bind:event="oninput" @bind:after="ClearPreview" placeholder="docs" /></label>
+                <label>新分支<input id="worktree-branch" @bind="_branch" @bind:event="oninput" @bind:after="ClearPreview" placeholder="task/docs" /></label>
+                <label>目标路径<input id="worktree-path" @bind="_root" @bind:event="oninput" @bind:after="ClearPreview" placeholder="./notes-docs" /></label>
+            </div>
+            <button id="preview-worktree" @onclick="PreviewAsync">预览创建</button>
+            @if (_plan is { } plan)
+            {
+                <div id="worktree-plan">
+                    <dl>
+                        <dt>来源</dt><dd><code>@plan.Source · @plan.SourceRoot</code></dd>
+                        <dt>起点</dt><dd><code>@WorkspaceList.Reference(plan.SourceHead) · @plan.Commit</code></dd>
+                        <dt>新分支</dt><dd><code>@plan.Branch</code></dd>
+                        <dt>目标</dt><dd><code>@plan.Key · @plan.Root</code></dd>
+                    </dl>
+                    <p>确认后创建并保存登记。运行中的服务需在概览页重启后才能访问新目录。</p>
+                    <button id="create-worktree" @onclick="() => CreateAsync(plan)">创建并登记…</button>
+                </div>
+            }
+        </fieldset>
+    }
+</ConsoleShell>

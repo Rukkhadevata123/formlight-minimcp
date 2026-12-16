@@ -1,11 +1,4 @@
 # Settings drafts, explicit restart and recovery review across two tabs.
-function Confirm-Action($Tab, [bool]$Accept, [string]$Selector = '#restore-record', [string]$Type = 'confirm') {
-    $null = Invoke-Cdp $Tab.Socket 'Page.bringToFront'
-    $null = Invoke-Cdp $Tab.Socket 'Page.enable'
-    $jsonSelector = $Selector | ConvertTo-Json -Compress
-    $null = Eval $Tab "document.querySelector($jsonSelector).click()" -Dialog @{type=$Type;accept=$Accept}
-}
-
 Open-McpWorkSession
 $other = $fixture.CreateSubdirectory('项目 B')
 $null = $fixture.CreateSubdirectory('extra')
