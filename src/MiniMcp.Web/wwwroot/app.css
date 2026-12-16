@@ -136,6 +136,17 @@ dd code, .value-line code { font-size: 13px; }
 .workspace-list .value-line { min-width: 0; overflow-wrap: anywhere; }
 .workspace-list code { flex: 1 1 12rem; }
 .workspace-head { font: 13px var(--mono); color: var(--accent); background: var(--accent-soft); padding: .15rem .45rem; border-radius: 5px; }
+.live-header { margin: 1rem 0 0; font-weight: 600; }
+.session-list {
+    grid-column: 1 / -1; padding: .35rem .8rem; background: var(--subtle);
+    border-inline-start: 3px solid var(--accent-border); border-radius: 6px; font-size: 13px;
+}
+.session-row { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .35rem 1rem; padding-block: .5rem; }
+.session-row + .session-row { border-top: 1px solid var(--border); }
+.session-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; font-weight: 600; }
+.session-call + .session-call { margin-top: .45rem; }
+.cancel-call { margin-inline-start: auto; }
+.shared-root { color: var(--warning); }
 .account {
     display: flex; flex-wrap: wrap; gap: .55rem 1.6rem;
     margin-top: 1rem; padding-top: .85rem; border-top: 1px solid var(--border); color: var(--muted);
@@ -232,7 +243,9 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; cursor: pointer; 
 /* Retained logs */
 .log-panel { display: flex; flex-direction: column; max-height: max(30rem, 100dvh - 8rem); }
 .log-panel .logs { overflow: auto; }
-.log-toolbar label { font-weight: 600; }
+.log-toolbar { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
+.log-toolbar label { display: grid; gap: .3rem; font-size: 13px; font-weight: 600; }
+.log-toolbar select { font-weight: 400; width: 100%; }
 .log-tools { margin-block: .55rem .9rem; }
 .log-maintenance { border-top: 1px solid var(--border); padding-top: .95rem; margin-top: .95rem; }
 .logs {
@@ -272,7 +285,10 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; cursor: pointer; 
 .add-workspace { margin-top: .85rem; }
 .workspace-picker { margin: 0 0 .75rem; }
 @media (max-width: 760px) {
-    .project-header, .workspace-entry, .workspace-list li { grid-template-columns: minmax(0, 1fr); }
+    .project-header, .workspace-entry, .workspace-list li, .session-row { grid-template-columns: minmax(0, 1fr); }
+    .log-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .log-toolbar label:first-child { grid-column: 1 / -1; }
+    .log-toolbar label:last-child { grid-column: 1 / -1; }
     .project-entry { padding: .8rem; }
     .workspace-entry { padding-bottom: .85rem; border-bottom: 1px solid var(--border); }
     .project-editor button { justify-self: start; }

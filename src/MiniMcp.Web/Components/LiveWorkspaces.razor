@@ -1,0 +1,151 @@
+@using System.Collections.Immutable
+@using MiniMcp.Services.Workspace
+@implements IAsyncDisposable
+
+<div class="section-header live-header">
+    <span>本次启动的工作区 · @Targets.Count　工作会话 · @_sessions.Length</span>
+    <button class="secondary compact" id="refresh-heads" disabled="@_refreshing" @onclick="RefreshHeadsAsync">刷新分支</button>
+</div>
+<WorkspaceList Targets="@(_current.IsEmpty ? Targets : _current)" Context="target">
+    @{
+        var sessions = _sessions.Where(s => s.Display.Workspace == target.Key).OrderBy(s => s.Display.Number).ToArray();
+    }
+    @if (sessions.Length > 0)
+    {
+        <div class="session-list" data-workspace="@target.Key">
+            @if (sessions.Length > 1)
+            {
+                <p class="shared-root">@sessions.Length 个会话共用此目录，写操作依次执行。</p>
+            }
+            @foreach (var session in sessions)
+            {
+                var number = session.Display.Number;
+                <div class="session-row" @key="number" data-session="@number">
+                    <div class="session-label">
+                        <a href="@($"/logs?runId={RunId:D}&project={target.Key.ProjectId}&workspace={target.Key.WorkspaceId}&session={number}")"
+                           title="查看此会话的日志">会话 #@number</a>
+                        @if (session.Closing)
+                        {
+                            <span>关闭中</span>
+                        }
+                        else if (session.Calls.IsEmpty)
+                        {
+                            <span class="muted">空闲</span>
+                        }
+                    </div>
+                    <div>
+                        @if (!target.Available || session.BoundHead != target.Head)
+                        {
+                            <p class="error">建立会话时为 @WorkspaceList.Reference(session.BoundHead)，请核对目录与分支后重新打开会话。</p>
+                        }
+                        @foreach (var call in session.Calls)
+                        {
+                            <SessionCall @key="call.Key" Call="call" Workspace="target.Key" Cancel="CancelAsync" />
+                        }
+                        @if (session.LastCompleted is { } last)
+                        {
+                            <SessionCall Call="last" Workspace="target.Key" />
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</WorkspaceList>
+@if (_feedback is not null)
+{
+    <p class="muted" role="status">@_feedback</p>
+}
+
+@code {
+    /// <summary>Identity of the run rendered by this instance.</summary>
+    [Parameter, EditorRequired] public Guid RunId { get; set; }
+    /// <summary>Validated targets at startup.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<WorkspaceTarget> Targets { get; set; } = [];
+    /// <summary>A command can change a worktree's current branch.</summary>
+    [Parameter] public Guid? LastBashId { get; set; }
+    [Inject] private RuntimeController Controller { get; set; } = null!;
+
+    private readonly PeriodicTimer _timer = new(TimeSpan.FromSeconds(1));
+    private readonly CancellationTokenSource _closed = new();
+    private Task _ticks = Task.CompletedTask;
+    private ImmutableArray<SessionSnapshot> _sessions = [];
+    private ImmutableArray<WorkspaceTarget> _current = [];
+    private Guid? _inspectedBashId;
+    private long _lastNumber;
+    private bool _refreshing;
+    private bool _refreshAgain;
+    private string? _feedback;
+
+    protected override void OnInitialized()
+    {
+        _ticks = RefreshActivityAsync();
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        _sessions = Controller.InspectSessions(RunId);
+        var latest = _sessions.IsEmpty ? 0 : _sessions.Max(s => s.Display.Number);
+        var opened = latest > _lastNumber;
+        _lastNumber = Math.Max(latest, _lastNumber);
+        return _current.IsEmpty || _inspectedBashId != LastBashId || opened ? RefreshHeadsAsync() : Task.CompletedTask;
+    }
+
+    private async Task RefreshHeadsAsync()
+    {
+        if (_refreshing)
+        {
+            _refreshAgain = true;
+            return;
+        }
+        _refreshing = true;
+        try
+        {
+            do
+            {
+                _refreshAgain = false;
+                _inspectedBashId = LastBashId;
+                _current = await Controller.InspectWorkspacesAsync(RunId, _closed.Token);
+            }
+            while (_refreshAgain && !_closed.IsCancellationRequested);
+        }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private async Task CancelAsync(CallKey key)
+    {
+        var accepted = await Controller.CancelCallAsync(key);
+        var id = key.CallId.ToString("N")[..8];
+        _feedback = accepted ? $"已请求取消 {id}。文件安装开始后仍会完成或回滚，请核对最终结果。"
+            : $"调用 {id} 已结束、正在收尾或不属于本次运行。";
+        _sessions = Controller.InspectSessions(RunId);
+    }
+
+    private async Task RefreshActivityAsync()
+    {
+        // Sample phases and expiry only while the overview is open. Never run Git on timer ticks.
+        while (await _timer.WaitForNextTickAsync())
+        {
+            if (_sessions.IsEmpty)
+                continue;
+            var next = Controller.InspectSessions(RunId);
+            var changed = next.Length != _sessions.Length || next.Any(s => !s.Calls.IsEmpty)
+                || _sessions.Any(s => !s.Calls.IsEmpty);
+            _sessions = next;
+            if (changed)
+                StateHasChanged();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _timer.Dispose();
+        await _closed.CancelAsync();
+        await _ticks;
+        _closed.Dispose();
+    }
+}

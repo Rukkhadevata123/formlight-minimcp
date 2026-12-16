@@ -10,7 +10,12 @@
             <time datetime="@log.At.ToString("O")" title="@log.At.ToString("g")">@log.At.ToString("HH:mm:ss")</time>
             <strong>@(log.Level switch { LogLevel.Error => "错误", LogLevel.Warning => "警告", _ => "信息" })</strong>
             <code title="@log.RunId">@log.RunId.ToString("N")[^8..]</code>
-            <span>@log.Message</span>
+            <span>@log.Message
+                @if (log.Target is { ChangeId: { } change } target)
+                {
+                    <a href="@($"/recovery?workspace={target.Session.Workspace}&changeId={change:D}")">查看记录</a>
+                }
+            </span>
         </li>
     }
 </ol>

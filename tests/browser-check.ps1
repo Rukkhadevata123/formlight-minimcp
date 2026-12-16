@@ -1,11 +1,11 @@
 param(
-    [switch]$ManagedTunnel, [switch]$PortConflict, [switch]$CleanupFault, [switch]$SettingsRecovery,
+    [switch]$ManagedTunnel, [switch]$PortConflict, [switch]$CleanupFault, [switch]$SettingsRecovery, [switch]$WorkspaceSessions,
     [string]$ChromePath = "$env:ProgramFiles/Google/Chrome/Application/chrome.exe",
     [string]$PublishedWebPath,
     [ValidateSet('Debug','Release')][string]$Configuration = 'Debug'
 )
 $ErrorActionPreference = 'Stop'
-if (@($ManagedTunnel, $PortConflict, $CleanupFault, $SettingsRecovery).Where({ $_.IsPresent }).Count -gt 1) {
+if (@($ManagedTunnel, $PortConflict, $CleanupFault, $SettingsRecovery, $WorkspaceSessions).Where({ $_.IsPresent }).Count -gt 1) {
     throw 'Select one browser scenario per invocation.'
 }
 $repo = Split-Path -Parent $PSScriptRoot
@@ -411,6 +411,10 @@ try {
         port = $mcpPort; recoveryDirectory = './history'
         authentication = @{ mode = 'Local' }
     }
+    if ($WorkspaceSessions) {
+        . (Join-Path $PSScriptRoot 'browser-sessions.ps1')
+        Add-SessionWorktrees
+    }
     if ($SettingsRecovery) {
         $gitRoot = $fixture.CreateSubdirectory('git-root')
         git -C $gitRoot.FullName init --quiet --initial-branch=review
@@ -545,6 +549,10 @@ try {
     $parsedRunId = [guid]::Empty
     Assert-Check ([guid]::TryParse($runId, [ref]$parsedRunId)) 'The displayed RunId is invalid.'
     Assert-Check ((Wait-Page $b $runningId 'tab B running state') -ceq $runId) 'Tab B observed a different RunId.'
+    if ($WorkspaceSessions) {
+        Test-WorkspaceSessions $a $b $runId
+        return
+    }
     if ($SettingsRecovery) {
         Open-McpWorkSession
         $other = $fixture.CreateSubdirectory('项目 B')
@@ -772,6 +780,10 @@ finally {
     }
     $path = $fixture.FullName
     if ([IO.Path]::GetDirectoryName($path) -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath())) {
+        $objects = Join-Path $path 'repo/.git/objects'
+        if ($WorkspaceSessions -and (Test-Path -LiteralPath $objects)) {
+            Get-ChildItem -LiteralPath $objects -File -Recurse -Force | ForEach-Object { $_.IsReadOnly = $false }
+        }
         $cleanup = [Diagnostics.Stopwatch]::StartNew()
         while ($true) {
             try { $fixture.Delete($true); break }

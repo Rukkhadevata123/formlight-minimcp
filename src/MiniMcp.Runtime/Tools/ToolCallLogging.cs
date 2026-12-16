@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using MiniMcp.Services.Workspace;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -8,6 +9,16 @@ namespace MiniMcp.Tools;
 internal sealed class ToolCallLogging(Guid runId, RuntimeLogWriter write,
     McpRequestHandler<CallToolRequestParams, CallToolResult> next)
 {
+    private const string TargetKey = "MiniMcp.LogTarget";
+
+    // Only the session table can supply a display identity. Never derive one from wire arguments.
+    internal static void Bind(RequestContext<CallToolRequestParams> request, SessionDisplay? session,
+        Guid? callId = null, Guid? changeId = null)
+    {
+        if (session is not null)
+            request.Items[TargetKey] = new LogTarget(session, callId, changeId);
+    }
+
     internal async ValueTask<CallToolResult> InvokeAsync(RequestContext<CallToolRequestParams> request, CancellationToken token)
     {
         var tool = request.Params?.Name;
@@ -33,22 +44,19 @@ internal sealed class ToolCallLogging(Guid runId, RuntimeLogWriter write,
             try
             {
                 var (level, outcome) = cancelled ? (LogLevel.Information, "已取消") : Describe(tool, result);
-                write(runId, level, $"{tool} · {elapsed.TotalMilliseconds:F0} ms · {outcome}{Target(result)}");
+                var target = request.Items.TryGetValue(TargetKey, out var value) ? value as LogTarget : null;
+                var summary = $"{tool} · {elapsed.TotalMilliseconds:F0} ms · {outcome}";
+                if (target is not null)
+                    summary += $" · {target.Session.Workspace} · 会话 #{target.Session.Number}";
+                if (target?.CallId is { } id)
+                    summary += $" · callId={id:D}";
+                write(runId, level, summary, target);
             }
             catch (Exception)
             {
                 // Diagnostics must never turn a completed patch into a failed tool response.
             }
         }
-    }
-
-    private static string Target(CallToolResult? result)
-    {
-        // Only echo identifiers returned by a successful, validated operation. Never log raw arguments or session IDs.
-        if (result?.StructuredContent is not { } output || !output.TryGetProperty("project_id", out var project))
-            return "";
-        var target = $" · {project.GetString()}/{output.GetProperty("workspace_id").GetString()}";
-        return output.TryGetProperty("callId", out var id) ? $"{target} · callId={id.GetGuid():D}" : target;
     }
 
     private static (LogLevel Level, string Outcome) Describe(string tool, CallToolResult? result)

@@ -31,7 +31,7 @@ internal static class McpWorkspaceChecks
         var config = await store.LoadAsync(saved.FilePath, fixture.FullName, token);
         var logs = new ConcurrentQueue<string>();
         var run = Guid.CreateVersion7();
-        await using var runtime = await McpRuntime.StartAsync(config, 0, token, run, keys, (id, _, text) =>
+        await using var runtime = await McpRuntime.StartAsync(config, 0, token, run, keys, (id, _, text, _) =>
         {
             logs.Enqueue($"{id:D} {text}");
             if (text.StartsWith("apply_patch", StringComparison.Ordinal))

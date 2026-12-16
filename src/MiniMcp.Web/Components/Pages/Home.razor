@@ -43,8 +43,15 @@
         </div>
         @if (target is not null)
         {
-            <p class="field-label">@(stopped ? "已保存的工作区" : "本次启动的工作区") · @target.Workspaces.Length</p>
-            <WorkspaceList Targets="@target.Workspaces" />
+            @if (snapshot.Status == RuntimeStatus.Running && runId is { } current)
+            {
+                <LiveWorkspaces @key="current" RunId="current" Targets="target.Workspaces" LastBashId="lastBash?.Id" />
+            }
+            else
+            {
+                <p class="field-label">@(stopped ? "已保存的工作区" : "本次启动的工作区") · @target.Workspaces.Length</p>
+                <WorkspaceList Targets="@target.Workspaces" />
+            }
         }
         @if (stopped && _previewError is not null)
         {

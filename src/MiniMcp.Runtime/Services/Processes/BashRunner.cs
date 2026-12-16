@@ -26,7 +26,8 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
 
         using var call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping);
         var progress = execution?.Progress;
-        var invocation = new BashInvocation(progress?.Key.CallId ?? Guid.NewGuid(), workdir, command, false, Stopwatch.GetTimestamp());
+        var invocation = new BashInvocation(progress?.Key.CallId ?? Guid.NewGuid(), workdir, command, false,
+            Stopwatch.GetTimestamp(), progress?.Session);
         ProjectWorkspace.Mutation? lease = null;
         var startedAt = invocation.Since;
         var executed = false;
@@ -66,7 +67,7 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
                 var elapsed = Stopwatch.GetElapsedTime(startedAt);
                 activity.Complete(invocation.Id, new BashCompletion(
                     invocation.Id, workdir, command, elapsed,
-                    result?.ExitCode, result?.TimedOut ?? false, cancelled, failed, DateTimeOffset.Now));
+                    result?.ExitCode, result?.TimedOut ?? false, cancelled, failed, DateTimeOffset.Now, invocation.Session));
             }
             else
             {

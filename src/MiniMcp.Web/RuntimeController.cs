@@ -1,7 +1,9 @@
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using MiniMcp.Configuration;
 using MiniMcp.Services.Processes;
+using MiniMcp.Services.Workspace;
 
 namespace MiniMcp.Web;
 
@@ -20,6 +22,28 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
 
     internal RuntimeSnapshot Snapshot => _snapshot;
     private ManagedTunnel? Tunnel => (_resources as McpRuntime)?.Tunnel;
+
+    private McpRuntime? Running(Guid runId)
+    {
+        lock (_updates)
+            return _snapshot.Status == RuntimeStatus.Running && _snapshot.RunId == runId ? _resources as McpRuntime : null;
+    }
+
+    internal ImmutableArray<SessionSnapshot> InspectSessions(Guid runId)
+    {
+        return Running(runId)?.InspectSessions() ?? [];
+    }
+
+    internal Task<ImmutableArray<WorkspaceTarget>> InspectWorkspacesAsync(Guid runId, CancellationToken token)
+    {
+        return Running(runId)?.InspectWorkspacesAsync(token) ?? Task.FromResult(ImmutableArray<WorkspaceTarget>.Empty);
+    }
+
+    internal Task<bool> CancelCallAsync(CallKey key)
+    {
+        // Do not wait behind recovery or stop. The runtime rechecks both IDs under its session lock.
+        return Running(key.RunId)?.CancelAsync(key) ?? Task.FromResult(false);
+    }
 
     internal async Task<RunTarget> LoadSavedTargetAsync(CancellationToken token)
     {
@@ -252,12 +276,12 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
         }
     }
 
-    private void PublishRuntimeLog(Guid runId, LogLevel level, string message)
+    private void PublishRuntimeLog(Guid runId, LogLevel level, string message, LogTarget? target)
     {
         lock (_updates)
         {
             if (_snapshot.RunId == runId)
-                Publish(_snapshot, message, level);
+                Publish(_snapshot, message, level, target);
         }
     }
 
@@ -272,14 +296,14 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
         }
     }
 
-    private void Publish(RuntimeSnapshot next, string message, LogLevel level = LogLevel.Information)
+    private void Publish(RuntimeSnapshot next, string message, LogLevel level = LogLevel.Information, LogTarget? target = null)
     {
         lock (_updates)
         {
             var logs = _snapshot.Logs;
             if (logs.Length == LogCapacity)
                 logs = logs.RemoveAt(0);
-            var entry = new RuntimeLogEntry(++_sequence, next.RunId!.Value, DateTimeOffset.Now, level, message);
+            var entry = new RuntimeLogEntry(++_sequence, next.RunId!.Value, DateTimeOffset.Now, level, message, target);
             Broadcast(next with { Logs = logs.Add(entry), SettingsVersion = _snapshot.SettingsVersion });
         }
     }

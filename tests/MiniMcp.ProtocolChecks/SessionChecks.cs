@@ -67,10 +67,10 @@ internal static class SessionChecks
         {
             RejectOpen(sessions, Plain, Second, Owner);
             RejectOpen(sessions, Repo, First, default);
-            var a = sessions.Open(Repo, First, Owner);
-            var b = sessions.Open(Repo, Second, other);
-            var c = sessions.Open(Plain, First, local);
-            shared = sessions.Open(Repo, First, other);
+            var a = sessions.Open(Repo, First, Owner).Handle;
+            var b = sessions.Open(Repo, Second, other).Handle;
+            var c = sessions.Open(Plain, First, local).Handle;
+            shared = sessions.Open(Repo, First, other).Handle;
             Assert(a.Id != shared.Id, "A second session on the same workspace has its own handle.");
 
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -122,15 +122,16 @@ internal static class SessionChecks
         var clock = new ManualClock();
         var timeout = TimeSpan.FromMinutes(1);
         await using var sessions = new WorkspaceSessions(catalog, 2, timeout, clock);
-        var a = sessions.Open(Repo, First, Owner);
-        var b = sessions.Open(Repo, First, Owner);
+        var a = sessions.Open(Repo, First, Owner).Handle;
+        var b = sessions.Open(Repo, First, Owner).Handle;
         RejectOpen(sessions, Plain, First, Owner);
         clock.Advance(TimeSpan.FromSeconds(40));
         await ReadAsync(a);
         clock.Advance(TimeSpan.FromSeconds(20));
         await RejectAsync(() => ReadAsync(b));
+        Assert(sessions.Inspect() is [{ Display.Number: 1 }], "Inspection excludes expired sessions without extending their lifetime.");
         await ReadAsync(a);
-        var c = sessions.Open(Repo, Second, Owner);
+        var c = sessions.Open(Repo, Second, Owner).Handle;
 
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -146,10 +147,12 @@ internal static class SessionChecks
         {
             clock.Advance(timeout);
             await RejectAsync(() => ReadAsync(c));
-            var shared = sessions.Open(Repo, First, Owner);
+            var shared = sessions.Open(Repo, First, Owner).Handle;
             RejectOpen(sessions, Plain, First, Owner);
             closing = sessions.CloseAsync(a.Id, Owner);
             await cancelled.Task.WaitAsync(token);
+            Assert(sessions.Inspect().Any(s => s is { Display.Number: 1, Closing: true })
+                && sessions.Inspect().Any(s => s.Display.Number == 4), "Closing sessions remain visible and numbers are never recycled.");
             Assert(!closing.IsCompleted, "Close waits until the last cancelled call finishes.");
             await RejectAsync(() => ReadAsync(a));
             await ReadAsync(shared);
@@ -160,7 +163,7 @@ internal static class SessionChecks
         }
         await CancelledAsync(pending);
         await closing.WaitAsync(token);
-        await ReadAsync(sessions.Open(Repo, Second, Owner));
+        await ReadAsync(sessions.Open(Repo, Second, Owner).Handle);
 
         Task ReadAsync(SessionHandle handle)
         {
@@ -171,8 +174,8 @@ internal static class SessionChecks
     private static async Task CheckShutdownAsync(WorkspaceCatalog catalog, CancellationToken token)
     {
         await using var sessions = new WorkspaceSessions(catalog, 2, TimeSpan.FromMinutes(1));
-        var a = sessions.Open(Repo, First, Owner);
-        var b = sessions.Open(Plain, First, Owner);
+        var a = sessions.Open(Repo, First, Owner).Handle;
+        var b = sessions.Open(Plain, First, Owner).Handle;
         var first = HoldAsync(a);
         var second = HoldAsync(a);
         var third = HoldAsync(b);
@@ -196,7 +199,7 @@ internal static class SessionChecks
     private static async Task CheckRootReplacementAsync(WorkspaceCatalog catalog, string plain, CancellationToken token)
     {
         await using var sessions = new WorkspaceSessions(catalog, 1, TimeSpan.FromMinutes(1));
-        var handle = sessions.Open(Plain, First, Owner);
+        var handle = sessions.Open(Plain, First, Owner).Handle;
         Directory.Move(plain, plain + "-original");
         Directory.CreateDirectory(plain);
         await File.WriteAllTextAsync(Path.Combine(plain, "README.md"), "replacement", token);

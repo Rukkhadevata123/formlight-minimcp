@@ -132,7 +132,8 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
     }
     if (group == "management")
     {
-        await ManagementChecks.RunAsync(new ConfigurationStore(paths), settings, cancellationToken);
+        await ManagementChecks.RunAsync(store, settings, cancellationToken);
+        await ManagementChecks.CheckActivityAsync(store, settings, credential, cancellationToken);
         return;
     }
     if (group == "settings_recovery")

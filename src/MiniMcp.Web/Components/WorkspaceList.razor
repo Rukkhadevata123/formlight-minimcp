@@ -6,12 +6,13 @@
         <li @key="target.Key">
             <div class="value-line">
                 <strong>@target.Key</strong>
-                <span class="workspace-head">@Reference(target.Head)</span>
+                <span class="workspace-head">@(target.Available ? Reference(target.Head) : "不可用")</span>
             </div>
             <div class="value-line">
                 <code>@target.Root</code>
                 <CopyButton Text="@target.Root" Label="复制路径" />
             </div>
+            @ChildContent?.Invoke(target)
         </li>
     }
 </ul>
@@ -19,6 +20,8 @@
 @code {
     /// <summary>The local, validated directories for this view.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<WorkspaceTarget> Targets { get; set; } = [];
+    /// <summary>Optional live session details below a registered directory.</summary>
+    [Parameter] public RenderFragment<WorkspaceTarget>? ChildContent { get; set; }
 
     internal static string Reference(string? head)
     {

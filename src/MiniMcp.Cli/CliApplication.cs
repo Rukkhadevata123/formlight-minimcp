@@ -71,7 +71,7 @@ internal static class CliApplication
         try
         {
             await using var runtime = await McpRuntime.StartAsync(configuration, cancellationToken, runId: null,
-                static (runId, level, message) => Console.WriteLine($"{DateTimeOffset.Now:O} [{level}] {runId:D} {message}"));
+                static (runId, level, message, _) => Console.WriteLine($"{DateTimeOffset.Now:O} [{level}] {runId:D} {message}"));
             started = true;
             Console.WriteLine($"MCP {new Uri(runtime.Address, "/mcp")} | {configuration.AuthenticationMode}");
             PrintWorkspaces(configuration);

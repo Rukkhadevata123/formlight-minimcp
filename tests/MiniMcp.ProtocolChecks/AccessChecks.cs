@@ -92,7 +92,7 @@ internal static class AccessChecks
         var runId = Guid.CreateVersion7();
         var events = new ConcurrentQueue<(Guid Run, LogLevel Level, string Message)>();
         var runtime = await McpRuntime.StartAsync(configuration, 0, token, runId, keys,
-            (run, level, message) => events.Enqueue((run, level, message)));
+            (run, level, message, _) => events.Enqueue((run, level, message)));
         int? lastPid = null;
         await using (runtime)
         {
@@ -251,7 +251,7 @@ internal static class AccessChecks
         var input = string.Join('\n', lines.Append("""{"level":"error","message":"\uD800"}""")
             .Append("Provided Tunnel token is not valid."));
         var messages = new List<(LogLevel Level, string Summary)>();
-        var diagnostics = new TunnelDiagnostics(Guid.NewGuid(), (_, level, summary) => messages.Add((level, summary)));
+        var diagnostics = new TunnelDiagnostics(Guid.NewGuid(), (_, level, summary, _) => messages.Add((level, summary)));
         using var reader = new StringReader(input);
         await diagnostics.DrainAsync(reader);
         Assert(messages.Count == 9 && messages.Take(8).All(e => e.Level == LogLevel.Information && e.Summary.Contains("重试"))

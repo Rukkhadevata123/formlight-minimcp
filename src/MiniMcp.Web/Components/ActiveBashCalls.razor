@@ -23,6 +23,10 @@
                 <div class="value-line">
                     <strong class="phase-pill" data-tone="@(call.Running ? "accent" : "warning")">@(call.Running ? "运行中" : "等待执行")</strong>
                     <span class="muted">@((long)call.Elapsed.TotalSeconds) 秒</span>
+                    @if (call.Session is { } session)
+                    {
+                        <span>@session.Workspace · 会话 #@session.Number · @call.Id.ToString("N")[..8]</span>
+                    }
                     <span>工作目录 <code>@call.Workdir</code></span>
                     <button type="button" class="secondary compact" aria-expanded="@(expanded ? "true" : "false")"
                             @onclick="() => Toggle(call.Id)">@(expanded ? "收起命令" : "查看命令")</button>
@@ -43,6 +47,10 @@
                 <strong class="phase-pill" data-tone="@tone">@label</strong>
                 <span class="muted">@FormatDuration(last.Elapsed)</span>
                 <time datetime="@last.FinishedAt.ToString("O")" title="@last.FinishedAt.ToString("g")">@last.FinishedAt.ToString("HH:mm:ss")</time>
+                @if (last.Session is { } session)
+                {
+                    <span>@session.Workspace · 会话 #@session.Number · @last.Id.ToString("N")[..8]</span>
+                }
                 <span>工作目录 <code>@last.Workdir</code></span>
                 <button type="button" class="secondary compact" aria-expanded="@(expanded ? "true" : "false")"
                         @onclick="() => Toggle(last.Id)">@(expanded ? "收起命令" : "查看命令")</button>

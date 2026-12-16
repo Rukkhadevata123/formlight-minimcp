@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.ComponentModel;
 using System.Text.Json;
 using MiniMcp.Recovery;
@@ -8,24 +9,14 @@ namespace MiniMcp.Services.Workspace;
 
 [Flags]
 internal enum SessionAccess { ReadOnly = 0, Bash = 1, Patch = 2 }
-internal enum CallPhase { Checking, Queued, Starting, Running, CleaningUp, Finished }
-internal enum CallOutcome { Completed, Rejected, Conflict, Cancelled, TimedOut, StartFailed, Failed, PartialFailure, Uncertain }
 internal enum ProcessCleanup { NotStarted, Unconfirmed, Complete }
-internal readonly record struct CallKey(Guid RunId, Guid CallId);
 internal sealed record ExecutionResult<T>(CallOutcome Outcome, T? Value, ProcessCleanup Cleanup, string? Error = null,
     PatchReceipt? Patch = null);
-
-internal sealed class CallProgress(CallKey key)
-{
-    internal CallKey Key { get; } = key;
-    internal volatile CallPhase Phase = CallPhase.Checking;
-    internal ProcessCleanup Cleanup { get; set; }
-    internal PatchReceipt? Patch { get; set; }
-}
 
 internal sealed class ExecutionCall<T>(CallProgress progress, Task<ExecutionResult<T>> completion)
 {
     internal CallKey Key => progress.Key;
+    internal SessionDisplay? Session => progress.Session;
     internal CallPhase Phase => progress.Phase;
     internal Task<ExecutionResult<T>> Completion { get; } = completion;
 }
@@ -87,12 +78,17 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
             throw new WorkspaceException("This execution runtime is read-only.");
     }
 
-    internal Task<IReadOnlyList<WorkspaceSummary>> ListAsync(CancellationToken token)
+    internal Task<ImmutableArray<WorkspaceTarget>> ListAsync(CancellationToken token)
     {
         return _catalog.ListAsync(token);
     }
 
-    internal Task CloseAsync(SessionId id, SessionCaller caller)
+    internal ImmutableArray<SessionSnapshot> InspectSessions()
+    {
+        return _sessions.Inspect();
+    }
+
+    internal Task<SessionDisplay> CloseAsync(SessionId id, SessionCaller caller)
     {
         return _sessions.CloseAsync(id, caller);
     }
@@ -115,33 +111,37 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
         var grant = access == SessionAccess.ReadOnly ? null
             : new SessionGrant(access, await _catalog.Resolve(project, workspace).CaptureRevisionAsync(token));
         token.ThrowIfCancellationRequested();
-        return new ExecutionSession(this, _sessions.Open(project, workspace, caller, grant), caller);
+        var (handle, display) = _sessions.Open(project, workspace, caller, grant);
+        return new ExecutionSession(this, handle, caller) { Display = display };
     }
 
     internal sealed class ExecutionSession(ExecutionRuntime runtime, SessionHandle handle, SessionCaller caller)
     {
         internal SessionHandle Handle => handle;
+        internal SessionDisplay? Display { get; init; }
 
         internal ExecutionCall<SessionReadResult> ReadFile(string path, int startLine = 1, int? endLine = null,
             CancellationToken token = default)
         {
-            return runtime.Start(progress => runtime._sessions.ReadFileAsync(handle, caller, path, startLine, endLine,
-                token, progress));
+            return runtime.Start(handle.Id, "read_file", progress =>
+                runtime._sessions.ReadFileAsync(handle, caller, path, startLine, endLine, token, progress));
         }
 
         internal ExecutionCall<BashResult> Bash(string command, string workdir = ".", int timeoutSeconds = 30,
             CancellationToken token = default)
         {
-            return runtime.Start(progress => runtime._sessions.RunMutationAsync(handle, caller, SessionAccess.Bash, progress,
-                (workspace, execution, cancellation) => runtime._services[workspace].Bash.RunAsync(command, workdir,
-                    timeoutSeconds, cancellation, execution), token));
+            return runtime.Start(handle.Id, "bash", progress =>
+                runtime._sessions.RunMutationAsync(handle, caller, SessionAccess.Bash, progress,
+                    (workspace, execution, cancellation) => runtime._services[workspace].Bash.RunAsync(command, workdir,
+                        timeoutSeconds, cancellation, execution), token));
         }
 
         internal ExecutionCall<PatchApplyResult> ApplyPatch(string patch, bool dryRun, CancellationToken token = default)
         {
-            return runtime.Start(progress => runtime._sessions.RunMutationAsync(handle, caller, SessionAccess.Patch, progress,
-                (workspace, execution, cancellation) => runtime._services[workspace].Patches.ApplyAsync(patch,
-                    dryRun, cancellation, execution), token));
+            return runtime.Start(handle.Id, dryRun ? "apply_patch (dry run)" : "apply_patch", progress =>
+                runtime._sessions.RunMutationAsync(handle, caller, SessionAccess.Patch, progress,
+                    (workspace, execution, cancellation) => runtime._services[workspace].Patches.ApplyAsync(patch,
+                        dryRun, cancellation, execution), token));
         }
 
         internal Task CloseAsync()
@@ -184,13 +184,13 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
         _stopping.Dispose();
     }
 
-    private ExecutionCall<T> Start<T>(Func<CallProgress, Task<T>> execute)
+    private ExecutionCall<T> Start<T>(SessionId id, string tool, Func<CallProgress, Task<T>> execute)
     {
-        var progress = new CallProgress(new CallKey(RunId, Guid.NewGuid()));
-        return new ExecutionCall<T>(progress, ExecuteAsync(progress, execute));
+        var progress = new CallProgress(new CallKey(RunId, Guid.NewGuid()), tool);
+        return new ExecutionCall<T>(progress, ExecuteAsync(id, progress, execute));
     }
 
-    private async Task<ExecutionResult<T>> ExecuteAsync<T>(CallProgress progress, Func<CallProgress, Task<T>> execute)
+    private async Task<ExecutionResult<T>> ExecuteAsync<T>(SessionId id, CallProgress progress, Func<CallProgress, Task<T>> execute)
     {
         ExecutionResult<T> result;
         try
@@ -203,6 +203,7 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
         }
         try
         {
+            _sessions.Complete(id, progress, result.Outcome, (result.Value as BashResult)?.ExitCode);
             Completed?.Invoke(progress.Key, result.Outcome);
         }
         catch (Exception)

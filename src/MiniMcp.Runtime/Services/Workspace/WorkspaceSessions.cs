@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace MiniMcp.Services.Workspace;
 
 internal readonly record struct SessionId(Guid Value);
@@ -18,7 +20,8 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<SessionId, Session> _sessions = [];
-    private readonly Dictionary<CallKey, CancellationTokenSource> _calls = [];
+    private readonly Dictionary<CallKey, (CallProgress Progress, CancellationTokenSource Source)> _calls = [];
+    private long _nextNumber;
     private readonly WorkspaceCatalog _catalog;
     private readonly TimeProvider _clock;
     private readonly TimeSpan _idleTimeout;
@@ -35,7 +38,7 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
         _clock = clock ?? TimeProvider.System;
     }
 
-    internal SessionHandle Open(ProjectId project, WorkspaceId workspace, SessionCaller caller,
+    internal (SessionHandle Handle, SessionDisplay Display) Open(ProjectId project, WorkspaceId workspace, SessionCaller caller,
         SessionGrant? grant = null)
     {
         caller.Validate();
@@ -54,8 +57,9 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
                 throw new WorkspaceException("The session limit has been reached. Close an idle session or retry later.");
 
             var handle = new SessionHandle(project, workspace, new SessionId(Guid.NewGuid()));
-            _sessions.Add(handle.Id, new Session(handle, caller, grant, now));
-            return handle;
+            var display = new SessionDisplay(new(project.Value, workspace.Value), ++_nextNumber);
+            _sessions.Add(handle.Id, new Session(handle, display, caller, grant, now));
+            return (handle, display);
         }
     }
 
@@ -67,14 +71,14 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
             progress?.Phase = CallPhase.Running;
             var file = await workspace.ReadFileAsync(path, startLine, endLine, cancellation);
             return new SessionReadResult(handle.Project, handle.Workspace, file);
-        }, token, progress?.Key);
+        }, token, progress);
     }
 
     internal Task<T> RunAsync<T>(SessionHandle handle, SessionCaller caller,
-        Func<ProjectWorkspace, CancellationToken, Task<T>> operation, CancellationToken token, CallKey? key = null)
+        Func<ProjectWorkspace, CancellationToken, Task<T>> operation, CancellationToken token, CallProgress? progress = null)
     {
         return RunPinnedAsync(handle, caller, (_, cancellation) =>
-            operation(_catalog.Resolve(handle.Project, handle.Workspace), cancellation), token, key);
+            operation(_catalog.Resolve(handle.Project, handle.Workspace), cancellation), token, progress);
     }
 
     internal Task<T> RunMutationAsync<T>(SessionHandle handle, SessionCaller caller, SessionAccess required,
@@ -87,12 +91,12 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
                 throw new WorkspaceException("This session does not allow the requested operation.");
             var workspace = _catalog.Resolve(handle.Project, handle.Workspace);
             return operation(workspace, new WorkspaceExecution(grant.Target, progress), cancellation);
-        }, token, progress.Key);
+        }, token, progress);
     }
 
     // Pin the session while work is queued or running. Never hold the table lock over I/O.
     private async Task<T> RunPinnedAsync<T>(SessionHandle handle, SessionCaller caller,
-        Func<Session, CancellationToken, Task<T>> operation, CancellationToken token, CallKey? key)
+        Func<Session, CancellationToken, Task<T>> operation, CancellationToken token, CallProgress? progress)
     {
         token.ThrowIfCancellationRequested();
         Session entry;
@@ -103,8 +107,11 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
             if (entry.Handle != handle)
                 throw new WorkspaceException("The session does not match this project and workspace.");
             call = CancellationTokenSource.CreateLinkedTokenSource(token, entry.Stop.Token);
-            if (key.HasValue)
-                _calls.Add(key.Value, call);
+            if (progress is not null)
+            {
+                progress.Session = entry.Display;
+                _calls.Add(progress.Key, (progress, call));
+            }
             entry.Active++;
         }
         try
@@ -116,8 +123,8 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
         {
             lock (_gate)
             {
-                if (key.HasValue)
-                    _calls.Remove(key.Value);
+                if (progress is not null)
+                    _calls.Remove(progress.Key);
                 if (--entry.Active == 0)
                 {
                     entry.IdleSince = _clock.GetTimestamp();
@@ -128,23 +135,55 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
         }
     }
 
+    internal ImmutableArray<SessionSnapshot> Inspect()
+    {
+        lock (_gate)
+        {
+            var now = _clock.GetTimestamp();
+            var active = _calls.Values.ToLookup(call => call.Progress.Session!,
+                call => call.Progress.Snapshot(call.Source.IsCancellationRequested));
+            return [.. _sessions.Values.Where(entry => !Expired(entry, now))
+                .Select(entry => new SessionSnapshot(entry.Display, entry.Grant?.Target.Head, entry.Closing is not null,
+                    [.. active[entry.Display]], entry.LastCompleted))];
+        }
+    }
+
+    internal void Complete(SessionId id, CallProgress progress, CallOutcome outcome, int? exitCode)
+    {
+        lock (_gate)
+        {
+            if (progress.Session is not null && _sessions.TryGetValue(id, out var entry))
+                entry.LastCompleted = progress.Snapshot(outcome: outcome, exitCode: exitCode);
+        }
+    }
+
     internal async Task<bool> CancelAsync(CallKey key)
     {
         Task cancel;
         lock (_gate)
         {
-            if (!_calls.TryGetValue(key, out var source))
+            if (!_calls.TryGetValue(key, out var call) || call.Source.IsCancellationRequested
+                || call.Progress.Phase == CallPhase.CleaningUp)
+            {
                 return false;
-            cancel = source.CancelAsync();
+            }
+            cancel = call.Source.CancelAsync();
         }
         await cancel;
         return true;
     }
 
-    internal Task CloseAsync(SessionId id, SessionCaller caller)
+    internal async Task<SessionDisplay> CloseAsync(SessionId id, SessionCaller caller)
     {
+        Session entry;
+        Task closed;
         lock (_gate)
-            return Close(Resolve(id, caller));
+        {
+            entry = Resolve(id, caller);
+            closed = Close(entry);
+        }
+        await closed;
+        return entry.Display;
     }
 
     public ValueTask DisposeAsync()
@@ -205,9 +244,11 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
         return entry.Closing is null && entry.Active == 0 && _clock.GetElapsedTime(entry.IdleSince, now) >= _idleTimeout;
     }
 
-    private sealed class Session(SessionHandle handle, SessionCaller caller, SessionGrant? grant, long now)
+    private sealed class Session(SessionHandle handle, SessionDisplay display, SessionCaller caller, SessionGrant? grant, long now)
     {
         internal SessionHandle Handle { get; } = handle;
+        internal SessionDisplay Display { get; } = display;
+        internal CallSnapshot? LastCompleted { get; set; }
         internal SessionCaller Caller { get; } = caller;
         internal SessionGrant? Grant { get; } = grant;
         internal long IdleSince { get; set; } = now;

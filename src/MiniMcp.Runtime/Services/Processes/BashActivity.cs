@@ -1,9 +1,10 @@
 using System.Diagnostics;
+using MiniMcp.Services.Workspace;
 
 namespace MiniMcp.Services.Processes;
 
 /// <summary>A live Bash invocation and the monotonic start of its current phase.</summary>
-public sealed record BashInvocation(Guid Id, string Workdir, string Command, bool Running, long Since)
+public sealed record BashInvocation(Guid Id, string Workdir, string Command, bool Running, long Since, SessionDisplay? Session)
 {
     /// <summary>Time spent waiting or executing.</summary>
     public TimeSpan Elapsed => Stopwatch.GetElapsedTime(Since);
@@ -11,7 +12,7 @@ public sealed record BashInvocation(Guid Id, string Workdir, string Command, boo
 
 /// <summary>The most recently finished Bash call retained in memory for local inspection.</summary>
 public sealed record BashCompletion(Guid Id, string Workdir, string Command, TimeSpan Elapsed,
-    int? ExitCode, bool TimedOut, bool Cancelled, bool Failed, DateTimeOffset FinishedAt);
+    int? ExitCode, bool TimedOut, bool Cancelled, bool Failed, DateTimeOffset FinishedAt, SessionDisplay? Session);
 
 /// <summary>Transient calls belonging to one listener, available to the local management host.</summary>
 public sealed class BashActivity

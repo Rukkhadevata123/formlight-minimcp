@@ -8,7 +8,6 @@ internal readonly record struct ProjectId(string Value);
 internal readonly record struct WorkspaceId(string Value);
 internal sealed record ProjectDefinition(ProjectId Id, ImmutableArray<WorkspaceDefinition> Workspaces);
 internal sealed record WorkspaceDefinition(WorkspaceId Id, string Root);
-internal sealed record WorkspaceSummary(ProjectId Project, WorkspaceId Workspace, bool Available, string? Head);
 
 internal sealed record WorkspaceExecution(WorkspaceRevision Target, CallProgress Progress);
 
@@ -35,8 +34,8 @@ public readonly record struct WorkspaceKey(string ProjectId, string WorkspaceId)
     }
 }
 
-/// <summary>Local details for one registered workspace at validation time.</summary>
-public sealed record WorkspaceTarget(WorkspaceKey Key, string Root, string? Head);
+/// <summary>Local details for one registered workspace at the last inspection.</summary>
+public sealed record WorkspaceTarget(WorkspaceKey Key, string Root, string? Head, bool Available = true);
 
 /// <summary>One validated snapshot shared by the listener and local management operations.</summary>
 public sealed class WorkspaceCatalog
@@ -60,23 +59,24 @@ public sealed class WorkspaceCatalog
         return (workspace, new WorkspaceLocation(SettingsFile, workspace.Root, RecoveryDirectory));
     }
 
-    internal async Task<IReadOnlyList<WorkspaceSummary>> ListAsync(CancellationToken token)
+    internal async Task<ImmutableArray<WorkspaceTarget>> ListAsync(CancellationToken token)
     {
-        var entries = new List<WorkspaceSummary>(_workspaces.Count);
-        foreach (var ((project, id), workspace) in _workspaces)
+        var entries = ImmutableArray.CreateBuilder<WorkspaceTarget>(Targets.Length);
+        foreach (var target in Targets)
         {
+            var workspace = _workspaces[(new(target.Key.ProjectId), new(target.Key.WorkspaceId))];
             try
             {
                 var revision = await workspace.CaptureRevisionAsync(token);
-                entries.Add(new(project, id, true, revision.Head));
+                entries.Add(target with { Head = revision.Head });
             }
             catch (Exception error) when (error is WorkspaceException or IOException or UnauthorizedAccessException)
             {
                 // One missing worktree must not hide other projects or expose the local path.
-                entries.Add(new(project, id, false, null));
+                entries.Add(target with { Head = null, Available = false });
             }
         }
-        return entries;
+        return entries.MoveToImmutable();
     }
 
     internal ProjectWorkspace Resolve(ProjectId project, WorkspaceId workspace)

@@ -20,7 +20,7 @@ internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfigurat
     public async Task<ProjectList> ListProjects(CancellationToken token)
     {
         var entries = await runtime.ListAsync(token);
-        return new ProjectList([.. entries.GroupBy(e => e.Project).Select(group => new ProjectInfo(group.Key.Value,
+        return new ProjectList([.. entries.GroupBy(e => e.Key.ProjectId).Select(group => new ProjectInfo(group.Key,
             [.. group.Select(WorkspaceInfo.From)]))]);
     }
 
@@ -33,6 +33,7 @@ internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfigurat
         {
             var session = await runtime.OpenAsync(new(project_id), new(workspace_id), caller,
                 SessionAccess.Bash | SessionAccess.Patch, token);
+            ToolCallLogging.Bind(request, session.Display);
             return ToolResults.Success(new SessionInfo(project_id, workspace_id, session.Handle.Id.Value));
         });
     }
@@ -44,7 +45,8 @@ internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfigurat
     {
         return InvokeAsync(request, async caller =>
         {
-            await runtime.CloseAsync(ParseId(session_id), caller);
+            var closed = await runtime.CloseAsync(ParseId(session_id), caller);
+            ToolCallLogging.Bind(request, closed);
             return ToolResults.Success(new SessionClosed(true));
         });
     }
@@ -92,6 +94,7 @@ internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfigurat
             var handle = new SessionHandle(new(project), new(workspace), ParseId(id));
             var call = start(new ExecutionRuntime.ExecutionSession(runtime, handle, caller));
             var result = await call.Completion;
+            ToolCallLogging.Bind(request, call.Session, call.Key.CallId, result.Patch?.ChangeId);
             return ToolResults.FromExecution(handle, call.Key, result);
         });
     }

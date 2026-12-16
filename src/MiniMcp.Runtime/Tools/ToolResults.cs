@@ -11,12 +11,12 @@ internal sealed record ProjectList(ProjectInfo[] Projects);
 internal sealed record ProjectInfo(string Id, WorkspaceInfo[] Workspaces);
 internal sealed record WorkspaceInfo(string Id, bool Available, string? Branch, string? Commit)
 {
-    internal static WorkspaceInfo From(WorkspaceSummary entry)
+    internal static WorkspaceInfo From(WorkspaceTarget entry)
     {
         const string prefix = "refs/heads/";
         return entry.Head?.StartsWith(prefix, StringComparison.Ordinal) == true
-            ? new(entry.Workspace.Value, entry.Available, entry.Head[prefix.Length..], null)
-            : new(entry.Workspace.Value, entry.Available, null, entry.Head);
+            ? new(entry.Key.WorkspaceId, entry.Available, entry.Head[prefix.Length..], null)
+            : new(entry.Key.WorkspaceId, entry.Available, null, entry.Head);
     }
 }
 

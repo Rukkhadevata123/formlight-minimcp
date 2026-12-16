@@ -21,7 +21,8 @@ internal sealed record RunTarget(ImmutableArray<WorkspaceTarget> Workspaces, Uri
 }
 
 /// <summary>A retained management event with its sequence in the current host.</summary>
-public sealed record RuntimeLogEntry(long Sequence, Guid RunId, DateTimeOffset At, LogLevel Level, string Message)
+public sealed record RuntimeLogEntry(long Sequence, Guid RunId, DateTimeOffset At, LogLevel Level, string Message,
+    LogTarget? Target)
 {
     internal string ExportLine => $"{At:O} [{Level}] {RunId:D} {Message}";
 }

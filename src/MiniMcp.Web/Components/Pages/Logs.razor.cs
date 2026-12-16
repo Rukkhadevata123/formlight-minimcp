@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using MiniMcp.Services.Workspace;
 
 namespace MiniMcp.Web.Components.Pages;
 
@@ -7,6 +8,9 @@ public partial class Logs
 {
     [SupplyParameterFromQuery(Name = "runId")]
     private string? RunFilter { get; set; }
+    [SupplyParameterFromQuery(Name = "project")] private string? ProjectFilter { get; set; }
+    [SupplyParameterFromQuery(Name = "workspace")] private string? WorkspaceFilter { get; set; }
+    [SupplyParameterFromQuery(Name = "session")] private string? SessionFilter { get; set; }
 
     [Inject]
     private NavigationManager Navigation { get; set; } = null!;
@@ -23,10 +27,25 @@ public partial class Logs
         _confirmClear = false;
     }
 
-    private void ChangeFilter(ChangeEventArgs change)
+    private static IEnumerable<string> Choices(RuntimeLogEntry[] logs, Func<SessionDisplay, string> value, string? selected)
+    {
+        var choices = logs.Where(log => log.Target is not null).Select(log => value(log.Target!.Session));
+        // Retain the selection even when the last matching entry falls out of the bounded cache.
+        return (string.IsNullOrEmpty(selected) ? choices : choices.Append(selected)).Distinct();
+    }
+
+    private void ChangeFilter(string name, ChangeEventArgs change)
     {
         var value = change.Value as string;
-        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("runId", string.IsNullOrEmpty(value) ? null : value));
+        var parameters = new Dictionary<string, object?>();
+        if (name == "runId")
+            parameters["project"] = null;
+        if (name is "runId" or "project")
+            parameters["workspace"] = null;
+        if (name != "session")
+            parameters["session"] = null;
+        parameters[name] = string.IsNullOrEmpty(value) ? null : value;
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(parameters));
     }
 
     private void ToggleSelection(long sequence)

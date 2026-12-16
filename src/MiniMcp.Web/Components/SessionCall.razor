@@ -1,0 +1,64 @@
+@using MiniMcp.Services.Workspace
+
+@{
+    var id = Call.Key.CallId.ToString("N")[..8];
+    var (label, tone) = Describe(Call);
+}
+<div class="value-line session-call" data-phase="@Call.Phase" data-outcome="@Call.Outcome">
+    @if (Call.Outcome is not null)
+    {
+        <span class="muted">最近</span>
+    }
+    <code>@Call.Tool</code>
+    <strong class="phase-pill" data-tone="@tone">@label</strong>
+    <span class="muted">@Duration(Call.Elapsed)</span>
+    <code class="muted" title="@Call.Key.CallId">@id</code>
+    @if (Call.ChangeId is { } change)
+    {
+        <a href="@($"/recovery?workspace={Workspace}&changeId={change:D}")" title="@change">查看记录 @change.ToString("N")[^8..]</a>
+    }
+    @if (Cancel.HasDelegate && Call.Phase != CallPhase.CleaningUp)
+    {
+        var key = Call.Key;
+        <button class="danger compact cancel-call" disabled="@Call.CancellationRequested"
+                aria-label="@($"取消调用 {id}")" @onclick="() => Cancel.InvokeAsync(key)">取消调用</button>
+    }
+</div>
+
+@code {
+    /// <summary>Invocation captured from a validated session.</summary>
+    [Parameter, EditorRequired] public CallSnapshot Call { get; set; } = null!;
+    /// <summary>Registered target for the recovery link.</summary>
+    [Parameter, EditorRequired] public WorkspaceKey Workspace { get; set; }
+    /// <summary>Requests cancellation for the rendered run and call only.</summary>
+    [Parameter] public EventCallback<CallKey> Cancel { get; set; }
+
+    private static string Duration(TimeSpan elapsed)
+    {
+        return elapsed.TotalSeconds < 1 ? $"{Math.Max(1, Math.Round(elapsed.TotalMilliseconds))} ms" : $"{elapsed.TotalSeconds:0.0} 秒";
+    }
+
+    private static (string Label, string Tone) Describe(CallSnapshot call)
+    {
+        return call.Outcome switch
+        {
+            CallOutcome.Completed when call.CleanupIncomplete => ("已提交，清理未完成", "warning"),
+            CallOutcome.Completed when call.ExitCode is { } code => ($"退出码 {code}", code == 0 ? "running" : "warning"),
+            CallOutcome.Completed => ("已完成", "running"),
+            CallOutcome.Cancelled => ("已取消", "muted"),
+            CallOutcome.Rejected => ("已拒绝", "warning"),
+            CallOutcome.Conflict => ("存在冲突", "warning"),
+            CallOutcome.TimedOut => ("已超时", "error"),
+            CallOutcome.StartFailed => ("启动失败", "error"),
+            CallOutcome.Failed => ("执行失败", "error"),
+            CallOutcome.PartialFailure => ("部分失败，请核查", "error"),
+            CallOutcome.Uncertain => ("结果待核实", "error"),
+            _ when call.Phase == CallPhase.CleaningUp => ("收尾中", "muted"),
+            _ when call.CancellationRequested => ("取消中", "warning"),
+            _ when call.Phase == CallPhase.Queued => ("等待执行", "warning"),
+            _ when call.Phase == CallPhase.Starting => ("启动中", "accent"),
+            _ when call.Phase == CallPhase.Running => ("运行中", "accent"),
+            _ => ("检查中", "muted")
+        };
+    }
+}

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Builder;
@@ -17,8 +18,11 @@ using ModelContextProtocol.AspNetCore;
 
 namespace MiniMcp;
 
+/// <summary>Validated session and operation identifiers for local filtering and recovery links.</summary>
+public sealed record LogTarget(SessionDisplay Session, Guid? CallId, Guid? ChangeId);
+
 /// <summary>Receives a sanitized tool or connector diagnostic for one local run.</summary>
-public delegate void RuntimeLogWriter(Guid runId, LogLevel level, string message);
+public delegate void RuntimeLogWriter(Guid runId, LogLevel level, string message, LogTarget? target = null);
 
 /// <summary>Owns a running loopback MCP listener until its caller disposes it.</summary>
 public sealed class McpRuntime : IAsyncDisposable
@@ -51,6 +55,24 @@ public sealed class McpRuntime : IAsyncDisposable
 
     /// <summary>Live Bash calls for this listener.</summary>
     public BashActivity BashActivity => _execution.Activity;
+
+    /// <summary>Returns open sessions without caller credentials or request bodies.</summary>
+    public ImmutableArray<SessionSnapshot> InspectSessions()
+    {
+        return _execution.InspectSessions();
+    }
+
+    /// <summary>Reads current worktree references independently of command execution.</summary>
+    public Task<ImmutableArray<WorkspaceTarget>> InspectWorkspacesAsync(CancellationToken token)
+    {
+        return _execution.ListAsync(token);
+    }
+
+    /// <summary>Requests cancellation only while the exact run and call are still active.</summary>
+    public Task<bool> CancelAsync(CallKey key)
+    {
+        return _execution.CancelAsync(key);
+    }
 
     /// <summary>Starts a loopback listener at the configured port.</summary>
     /// <param name="configuration">The validated project and listener settings.</param>

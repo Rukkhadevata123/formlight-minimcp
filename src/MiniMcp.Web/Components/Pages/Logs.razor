@@ -6,7 +6,13 @@
 @{
     var logs = Snapshot.Logs;
     var runs = logs.Reverse().Select(log => log.RunId).Distinct().ToArray();
-    var filtered = logs.Where(log => string.IsNullOrEmpty(RunFilter) || log.RunId == _selectedRun).ToArray();
+    var inRun = logs.Where(log => string.IsNullOrEmpty(RunFilter) || log.RunId == _selectedRun).ToArray();
+    var inProject = inRun.Where(log => string.IsNullOrEmpty(ProjectFilter)
+        || log.Target?.Session.Workspace.ProjectId == ProjectFilter).ToArray();
+    var inWorkspace = inProject.Where(log => string.IsNullOrEmpty(WorkspaceFilter)
+        || log.Target?.Session.Workspace.WorkspaceId == WorkspaceFilter).ToArray();
+    var filtered = inWorkspace.Where(log => string.IsNullOrEmpty(SessionFilter)
+        || (_selectedRun.HasValue && log.Target?.Session.Number.ToString() == SessionFilter)).ToArray();
     var filteredText = string.Join(Environment.NewLine, filtered.Select(log => log.ExportLine));
     var selectedText = string.Join(Environment.NewLine, filtered.Where(log => _selected.Contains(log.Sequence)).Select(log => log.ExportLine));
 }
@@ -15,18 +21,47 @@
     <div class="section-header"><h1>运行日志</h1><a href="/">← 返回概览</a></div>
     <section class="panel log-panel">
         <div class="log-toolbar">
-            <label for="run-filter">运行会话</label>
-            <select id="run-filter" @onchange="ChangeFilter">
-                <option value="" selected="@string.IsNullOrEmpty(RunFilter)">全部缓存会话</option>
-                @if (!string.IsNullOrEmpty(RunFilter) && (_selectedRun is null || !runs.Contains(_selectedRun.Value)))
-                {
-                    <option value="@RunFilter" selected>@(_selectedRun is null ? "无效的 RunId" : RunFilter)</option>
-                }
-                @foreach (var id in runs)
-                {
-                    <option @key="id" value="@id" selected="@(id == _selectedRun)">@id</option>
-                }
-            </select>
+            <label>运行
+                <select id="run-filter" @onchange='e => ChangeFilter("runId", e)'>
+                    <option value="" selected="@string.IsNullOrEmpty(RunFilter)">全部运行</option>
+                    @if (!string.IsNullOrEmpty(RunFilter) && (_selectedRun is null || !runs.Contains(_selectedRun.Value)))
+                    {
+                        <option value="@RunFilter" selected>@(_selectedRun is null ? "无效的 RunId" : RunFilter)</option>
+                    }
+                    @foreach (var id in runs)
+                    {
+                        <option @key="id" value="@id" selected="@(id == _selectedRun)">@id</option>
+                    }
+                </select>
+            </label>
+            <label>项目
+                <select id="project-filter" @onchange='e => ChangeFilter("project", e)'>
+                    <option value="" selected="@string.IsNullOrEmpty(ProjectFilter)">全部项目</option>
+                    @foreach (var id in Choices(inRun, s => s.Workspace.ProjectId, ProjectFilter))
+                    {
+                        <option value="@id" selected="@(id == ProjectFilter)">@id</option>
+                    }
+                </select>
+            </label>
+            <label>工作区
+                <select id="workspace-filter" @onchange='e => ChangeFilter("workspace", e)'>
+                    <option value="" selected="@string.IsNullOrEmpty(WorkspaceFilter)">全部工作区</option>
+                    @foreach (var id in Choices(inProject, s => s.Workspace.WorkspaceId, WorkspaceFilter))
+                    {
+                        <option value="@id" selected="@(id == WorkspaceFilter)">@id</option>
+                    }
+                </select>
+            </label>
+            <label>工作会话
+                <select id="session-filter" disabled="@(!_selectedRun.HasValue)"
+                        @onchange='e => ChangeFilter("session", e)'>
+                    <option value="" selected="@string.IsNullOrEmpty(SessionFilter)">@(_selectedRun.HasValue ? "全部会话" : "请先选择运行")</option>
+                    @foreach (var number in Choices(inWorkspace, s => s.Number.ToString(), SessionFilter))
+                    {
+                        <option value="@number" selected="@(number == SessionFilter)">会话 #@number</option>
+                    }
+                </select>
+            </label>
         </div>
         <p class="muted">宿主保留最近 @RuntimeController.LogCapacity 条，当前匹配 @filtered.Length 条。@if (!logs.IsEmpty)
             {<text>缓存范围 #@logs[0].Sequence – #@logs[^1].Sequence。</text>}</p>
@@ -42,7 +77,8 @@
         }
         else
         {
-            <p class="empty">@(string.IsNullOrEmpty(RunFilter) ? "暂无保留的日志。" : "当前缓存中没有此 RunId 的日志。")</p>
+            <p class="empty">@(inRun.Length == 0 && !string.IsNullOrEmpty(RunFilter)
+                ? "当前缓存中没有此 RunId 的日志。" : "当前缓存中没有匹配的日志。")</p>
         }
         <div class="log-tools log-maintenance">
             <button class="secondary" @onclick="Reload">重新载入</button>

@@ -16,7 +16,7 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build
 dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter patch_faults
 ```
 
-所有检查都使用独立的临时目录，按需创建项目、v3 配置、凭据与恢复目录，不接触用户的 MiniMcp 配置。`read_file`、`mcp_sessions`、`bash`、`apply_patch`、`access` 和 `tunnel` 使用官方 MCP SDK 客户端通过真实 HTTP 往返验证，协商协议版本为 `2026-07-28`。
+所有检查都使用独立的临时目录，按需创建项目、v3 配置、凭据与恢复目录，不接触用户的 MiniMcp 配置。`read_file`、`mcp_sessions`、`bash`、`apply_patch`、`access`、`tunnel` 和 `management` 使用官方 MCP SDK 客户端通过真实 HTTP 往返验证，协商协议版本为 `2026-07-28`。
 
 `sessions`、`execution`、`workspace_patches`、`ownership` 和 `mcp_sessions` 需要能从 `PATH` 调用 Git。各组独立创建临时仓库、两个关联 worktree 和一个普通目录。`mcp_sessions` 将清单写入实际的 v3 配置，重新加载后使用两个 SDK 客户端访问同一端点。
 
@@ -46,7 +46,7 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter mcp_ses
 | `patch_faults` | 备份与安装中断、回滚、最终清单替换前后故障；恢复目录链接（junction / symlink）、槽位与字节配额保护 |
 | `access` | 本地签名的 Cloudflare Access JWT 断言、JWKS 公钥校验、错误凭据拒绝与管理路由隔离 |
 | `tunnel` | 受管隧道进程的独立启停、大输出、意外退出、手动重试及停服清理，核对两条输出管道的诊断级别、去重、脱敏及运行 ID，验证隧道故障不影响本机 MCP 监听器 |
-| `management` | 管理宿主的启动取消、残留资源清理、过期 `RunId` 防误操作及 100 条日志缓存保留顺序 |
+| `management` | 管理宿主的启动取消、残留资源清理、过期 `RunId` 防误操作及 100 条日志缓存保留顺序。用 SDK 客户端核对会话快照、身份拒绝、排队和运行中取消、重启后旧调用拒绝、补丁记录关联及导出脱敏 |
 | `settings_recovery` | 切换配置文件、按已显示修订重启生效、停服维护会话共享与外部修订失效处理 |
 
 ## 静态分析与风格检查
@@ -58,7 +58,7 @@ dotnet format style MiniMcp.slnx --no-restore --verify-no-changes --severity war
 
 ## Windows 浏览器验收
 
-安装 PowerShell 7（`pwsh`）与 Google Chrome 后，在完成上述构建的仓库根目录运行五个端到端浏览器场景。如果 Chrome 不在默认路径，可在任一命令末尾追加 `-ChromePath 'D:\Apps\Chrome\chrome.exe'`：
+安装 PowerShell 7（`pwsh`）与 Google Chrome 后，在完成上述构建的仓库根目录运行六个端到端浏览器场景。如果 Chrome 不在默认路径，可在任一命令末尾追加 `-ChromePath 'D:\Apps\Chrome\chrome.exe'`。
 
 ```powershell
 pwsh -NoProfile -File ./tests/browser-check.ps1
@@ -66,6 +66,7 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -ManagedTunnel
 pwsh -NoProfile -File ./tests/browser-check.ps1 -PortConflict
 pwsh -NoProfile -File ./tests/browser-check.ps1 -CleanupFault
 pwsh -NoProfile -File ./tests/browser-check.ps1 -SettingsRecovery
+pwsh -NoProfile -File ./tests/browser-check.ps1 -WorkspaceSessions
 ```
 
 | 场景参数 | 验证内容 |
@@ -75,6 +76,7 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -SettingsRecovery
 | `-PortConflict` | 真实占用端口触发启动失败，经故障详情按 `RunId` 查看日志并返回概览重试恢复 |
 | `-CleanupFault` | 注入首次清理失败，验证“清理未完成”状态、按 `RunId` 排障及执行残留资源清理后再启动 |
 | `-SettingsRecovery` | 验证项目和工作区增删、分支展示、双标签页修订冲突、离页保护、配置下载、待重启差异、切换恢复对象、重启使旧会话失效，以及 360px 窄屏下的完整反向 diff 阅读与显式确认恢复 |
+| `-WorkspaceSessions` | 两个项目、两个 Git worktree 和四个会话。验证共用目录、分支变更、双标签页重连、取消排队补丁和运行中 Bash、不同日志筛选与脱敏导出、跳转到指定工作区的补丁记录及 360px 布局 |
 
 验收 Release 发布包（除 `-CleanupFault` 使用专用测试宿主外）时，可传入 `-Configuration Release` 与解压后的 `-PublishedWebPath`：
 
