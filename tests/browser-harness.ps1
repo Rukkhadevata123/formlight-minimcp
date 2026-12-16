@@ -79,16 +79,25 @@ function Wait-ChromeDebugPort([Diagnostics.Process]$Process, [string]$PortFile) 
     throw "Chrome did not publish a DevTools port within 10 seconds. Last attempt: $lastProbe"
 }
 
-function Invoke-Cdp($Socket, [string]$Method, [hashtable]$Parameters = @{}) {
+function Send-CdpRequest($Socket, [string]$Method, [hashtable]$Parameters, [Threading.CancellationToken]$Token) {
     $id = ++$script:requestId
     $command = @{ id = $id; method = $Method; params = $Parameters } | ConvertTo-Json -Depth 8 -Compress
     $bytes = [Text.Encoding]::UTF8.GetBytes($command)
+    $null = $Socket.SendAsync([ArraySegment[byte]]::new($bytes), [Net.WebSockets.WebSocketMessageType]::Text,
+        $true, $Token).GetAwaiter().GetResult()
+    return $id
+}
+
+function Invoke-Cdp($Socket, [string]$Method, [hashtable]$Parameters = @{}, [hashtable]$Dialog) {
     $timeout = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(8))
     $buffer = [byte[]]::new(32768)
+    $receivedReply = $false
+    $dialogId = $null
+    $handled = $false
+    $lastEvent = 'none'
     try {
-        $Socket.SendAsync([ArraySegment[byte]]::new($bytes), [Net.WebSockets.WebSocketMessageType]::Text,
-            $true, $timeout.Token).GetAwaiter().GetResult()
-        while ($true) {
+        $id = Send-CdpRequest $Socket $Method $Parameters $timeout.Token
+        while (!$receivedReply -or ($Dialog -and !$handled)) {
             $stream = [IO.MemoryStream]::new()
             try {
                 do {
@@ -99,16 +108,44 @@ function Invoke-Cdp($Socket, [string]$Method, [hashtable]$Parameters = @{}) {
                 $reply = [Text.Encoding]::UTF8.GetString($stream.ToArray()) | ConvertFrom-Json
             }
             finally { $stream.Dispose() }
-            if ($reply.id -ne $id) { continue }
-            if ($reply.error) { throw "$Method failed: $($reply.error.message)" }
-            return $reply.result
+            if ($reply.method) {
+                $lastEvent = $reply.method
+                if ($lastEvent -eq 'Page.javascriptDialogOpening') {
+                    # A synchronous dialog can block the triggering command. A Blazor confirmation
+                    # can also arrive after it returns. Keep both replies on this receive loop.
+                    $kind = $reply.params.type
+                    if (!$Dialog -or $dialogId -or $kind -ne $Dialog.type) {
+                        throw "Unexpected Chrome dialog '$kind' during $Method."
+                    }
+                    $dialogId = Send-CdpRequest $Socket 'Page.handleJavaScriptDialog' @{accept=$Dialog.accept} $timeout.Token
+                }
+                continue
+            }
+            if ($reply.id -eq $id) {
+                if ($reply.error) { throw "$Method failed: $($reply.error.message)" }
+                $result = $reply.result
+                if ($result.exceptionDetails) { return $result }
+                $receivedReply = $true
+            } elseif ($dialogId -and $reply.id -eq $dialogId) {
+                if ($reply.error) { throw "Page.handleJavaScriptDialog failed: $($reply.error.message)" }
+                $handled = $true
+            }
         }
+        return $result
+    }
+    catch {
+        if (!$timeout.IsCancellationRequested) { throw }
+        # Log only protocol metadata and source locations, never evaluated expressions or dialog contents.
+        $locations = (Get-PSCallStack | Where-Object { $_.ScriptName -and $_.ScriptName -ne $PSCommandPath } |
+            ForEach-Object { "$([IO.Path]::GetFileName($_.ScriptName)):$($_.ScriptLineNumber)" }) -join ' <- '
+        $pending = if (!$receivedReply) { $Method } elseif (!$dialogId) { 'Page.javascriptDialogOpening' } else { 'Page.handleJavaScriptDialog' }
+        throw "Chrome timed out after 8s waiting for $pending ($Method #$id, last event $lastEvent) at $locations."
     }
     finally { $timeout.Dispose() }
 }
 
-function Eval($Tab, [string]$Expression) {
-    $reply = Invoke-Cdp $Tab.Socket 'Runtime.evaluate' @{ expression = $Expression; returnByValue = $true; userGesture = $true }
+function Eval($Tab, [string]$Expression, [hashtable]$Dialog) {
+    $reply = Invoke-Cdp $Tab.Socket 'Runtime.evaluate' @{ expression = $Expression; returnByValue = $true; userGesture = $true } -Dialog $Dialog
     if ($reply.exceptionDetails) { throw "Browser expression failed: $($reply.exceptionDetails.exception.description)" }
     return $reply.result.value
 }

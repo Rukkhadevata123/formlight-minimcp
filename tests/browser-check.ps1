@@ -6,10 +6,14 @@ param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Debug'
 )
 $ErrorActionPreference = 'Stop'
-$scenarios = @($ManagedTunnel, $PortConflict, $CleanupFault, $SettingsRecovery, $WorkspaceSessions).Where({ $_.IsPresent })
-if ($scenarios.Count -gt 1 -or ($ScreenshotDirectory -and $scenarios.Count -gt 0)) {
+$scenarios = @('ManagedTunnel', 'PortConflict', 'CleanupFault', 'SettingsRecovery', 'WorkspaceSessions', 'ScreenshotDirectory').Where({
+    $PSBoundParameters[$_]
+})
+if ($scenarios.Count -gt 1) {
     throw 'Select one browser scenario per invocation.'
 }
+$scenario = if ($scenarios.Count) { $scenarios[0] } else { 'Default' }
+Write-Output "RUN browser $scenario"
 $repo = Split-Path -Parent $PSScriptRoot
 if ($PublishedWebPath) {
     if ($CleanupFault) { throw 'CleanupFault uses its own test host.' }

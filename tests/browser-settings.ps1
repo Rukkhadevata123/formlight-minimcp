@@ -1,20 +1,9 @@
 # Settings drafts, explicit restart and recovery review across two tabs.
-function Confirm-Action($Tab, [bool]$Accept, [string]$Selector = '#restore-record') {
+function Confirm-Action($Tab, [bool]$Accept, [string]$Selector = '#restore-record', [string]$Type = 'confirm') {
+    $null = Invoke-Cdp $Tab.Socket 'Page.bringToFront'
     $null = Invoke-Cdp $Tab.Socket 'Page.enable'
     $jsonSelector = $Selector | ConvertTo-Json -Compress
-    $null = Eval $Tab "setTimeout(() => document.querySelector($jsonSelector).click(), 50); true"
-    $deadline = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        try {
-            $null = Invoke-Cdp $Tab.Socket 'Page.handleJavaScriptDialog' @{ accept=$Accept }
-            return
-        } catch {
-            if ($_.Exception.Message -notlike '*No dialog*') { throw }
-            Start-Sleep -Milliseconds 80
-        }
-    } while ($deadline.Elapsed.TotalSeconds -lt 5)
-    $state = Eval $Tab 'JSON.stringify({path:location.pathname, activated:navigator.userActivation.hasBeenActive, dirty:document.body.innerText.includes("有未保存的修改")})'
-    throw "The confirmation dialog for $Selector did not open. $state"
+    $null = Eval $Tab "document.querySelector($jsonSelector).click()" -Dialog @{type=$Type;accept=$Accept}
 }
 
 Open-McpWorkSession
@@ -37,8 +26,12 @@ foreach ($tab in @($a,$b)) {
 }
 $null = Eval $b "var port = document.querySelector('#listen-port'); port.value = '$extraPort'; port.dispatchEvent(new Event('input',{bubbles:true}))"
 $null = Wait-Page $b "document.body.innerText.includes('有未保存的修改')" 'second tab dirty draft'
-Confirm-Action $b $false 'nav a[href="/logs"]'
+Confirm-Action $b $false 'nav a[href="/logs"]' -Type beforeunload
 $null = Wait-Page $b "location.pathname === '/settings' && document.querySelector('#listen-port').value === '$extraPort'" 'declining navigation preserves the draft'
+# Force the opposite ordering from an asynchronous Blazor confirm: Chrome cannot return
+# Runtime.evaluate until the driver has handled the dialog on the same socket.
+$choice = Eval $b 'window.confirm("CDP confirmation probe")' -Dialog @{type='confirm';accept=$false}
+Assert-Check ($choice -is [bool] -and !$choice) 'A synchronous confirmation should return the dismissal to its caller.'
 $null = Eval $a "document.querySelector('#add-project').click()"
 $null = Wait-Page $a "document.querySelectorAll('.project-entry').length === 3" 'add project'
 $null = Eval $a "document.querySelectorAll('.remove-project')[2].click()"
