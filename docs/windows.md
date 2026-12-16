@@ -5,7 +5,7 @@
 - **运行发布包**：Windows x64 + **ASP.NET Core Runtime 11.0.1 或后续 11.0 补丁版**（包含 `Microsoft.AspNetCore.App` 与 `Microsoft.NETCore.App`）。
 - **从源码构建**：Windows x64 + **.NET 11 SDK**。
 - **Bash 依赖**：安装 [Git for Windows](https://git-scm.com/install/windows)（MiniMcp 自动查找含 `msys-2.0.dll` 的 `usr\bin\bash.exe`，也可在 `settings.json` 中显式填写 `bashPath`）。
-- 项目根为 Git 工作区时，补丁和恢复还需要在启动 MiniMcp 的账号的 `PATH` 中找到 `git.exe`。仅配置 `bashPath` 不会改变服务的 `PATH`。
+- 项目根为 Git 工作区时，建立会话、补丁和恢复还需要在启动 MiniMcp 的账号的 `PATH` 中找到 `git.exe`。仅配置 `bashPath` 不会改变服务的 `PATH`。
 - **可选程序**：若希望在 `bash` 工具中使用搜索或版本控制，可安装 [ripgrep](https://github.com/BurntSushi/ripgrep/releases) 并确保 `rg` 与 `git` 在 `PATH` 中；启用受管隧道时需要 [cloudflared](https://developers.cloudflare.com/tunnel/downloads/)。
 
 可通过以下命令确认本机依赖：

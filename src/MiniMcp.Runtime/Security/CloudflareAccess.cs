@@ -55,6 +55,13 @@ internal static class CloudflareAccess
                     context.NoResult(); // Only the edge assertion authenticates a request at the origin.
                 return Task.CompletedTask;
             };
+            options.Events.OnTokenValidated = context =>
+            {
+                var subjects = context.Principal?.FindAll("sub").ToArray();
+                if (subjects is not [var subject] || string.IsNullOrWhiteSpace(subject.Value))
+                    context.Fail("A unique Access subject is required for workspace sessions.");
+                return Task.CompletedTask;
+            };
         });
     }
 

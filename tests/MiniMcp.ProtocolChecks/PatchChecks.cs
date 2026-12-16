@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.Json;
+using MiniMcp;
 using MiniMcp.Configuration;
 using MiniMcp.Recovery;
 using MiniMcp.Services.Workspace;
-using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using static Check;
 
@@ -23,9 +23,10 @@ internal static class PatchChecks
         *** End Patch
         """;
 
-    internal static async Task RunAsync(McpClient client, LocalRecoverySession session, RuntimeConfiguration configuration,
+    internal static async Task RunAsync(McpSession client, McpRuntime runtime, RuntimeConfiguration configuration,
         Guid runId, CancellationToken token)
     {
+        var session = runtime.Recovery;
         var root = configuration.ProjectRoot;
         var source = Path.Combine(root, "source.md");
         var empty = Path.Combine(root, "empty.md");
@@ -49,7 +50,7 @@ internal static class PatchChecks
             Assert(!File.Exists(added) && !Directory.Exists(configuration.RecoveryDirectory), "Preflight has no side effects.");
         }
 
-        var preview = Structured(await CallAsync(Batch, dryRun: true));
+        var preview = McpSession.Data(await CallAsync(Batch, dryRun: true));
         var forward = preview.GetProperty("diff").GetString()!;
         Assert(preview.GetProperty("dryRun").GetBoolean() && preview.GetProperty("commit").ValueKind == JsonValueKind.Null,
             "Dry run returns review data without a record.");
@@ -61,7 +62,7 @@ internal static class PatchChecks
         Assert((await session.ListAsync(token)).IsEmpty && !Directory.Exists(configuration.RecoveryDirectory), "Preview does not create history.");
 
         await CheckQueuedCancellationAsync(client, root, token);
-        var applied = Structured(await CallAsync(Batch));
+        var applied = McpSession.Data(await CallAsync(Batch));
         Assert(!File.Exists(Path.Combine(root, "queued.txt")) && (await session.ListAsync(token)).Length == 1,
             "Cancelling a patch queued behind Bash created neither a file nor a record.");
         var commit = applied.GetProperty("commit");
@@ -101,8 +102,6 @@ internal static class PatchChecks
         if (OperatingSystem.IsLinux())
             Assert(File.GetUnixFileMode(rename).HasFlag(UnixFileMode.UserExecute), "Restore preserves execute permission.");
 
-        var maintenance = LocalRecoverySession.Open(configuration);
-        Assert((await maintenance.ListAsync(token)).Length == 2, "A standalone maintenance session reads persistent history.");
         try
         {
             await session.RestoreAsync(confirmation, token);
@@ -110,6 +109,9 @@ internal static class PatchChecks
         }
         catch (InvalidOperationException error) when (error.Message.Contains("already been used", StringComparison.Ordinal)) { }
 
+        await runtime.DisposeAsync();
+        var maintenance = LocalRecoverySession.Open(configuration);
+        Assert((await maintenance.ListAsync(token)).Length == 2, "A standalone maintenance session reads persistent history.");
         var redo = await maintenance.PrepareAsync(restored.ChangeId, token);
         var backup = Directory.EnumerateFiles(Path.Combine(configuration.RecoveryDirectory, restored.ChangeId.ToString("N")),
             "before-*.bin").First();
@@ -130,29 +132,29 @@ internal static class PatchChecks
 
         async Task<CallToolResult> CallAsync(string patch, bool dryRun = false)
         {
-            return await client.CallToolAsync("apply_patch", new Dictionary<string, object?>
+            return await client.CallAsync("apply_patch", new Dictionary<string, object?>
             {
                 ["patch"] = patch,
                 ["dry_run"] = dryRun
-            }, cancellationToken: token);
+            }, token);
         }
     }
 
-    private static async Task CheckQueuedCancellationAsync(McpClient client, string root, CancellationToken token)
+    private static async Task CheckQueuedCancellationAsync(McpSession client, string root, CancellationToken token)
     {
-        var active = client.CallToolAsync("bash", new Dictionary<string, object?>
+        var active = client.CallAsync("bash", new Dictionary<string, object?>
         {
             ["command"] = "printf ready > gate.ready; while [ ! -f release ]; do sleep 0.02; done",
             ["timeout_seconds"] = 10
-        }, cancellationToken: token).AsTask();
+        }, token);
         try
         {
             await BashChecks.WaitForMarkerAsync(root, "gate", token);
             using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var queued = client.CallToolAsync("apply_patch", new Dictionary<string, object?>
+            var queued = client.CallAsync("apply_patch", new Dictionary<string, object?>
             {
                 ["patch"] = "*** Begin Patch\n*** Add File: queued.txt\n+queued\n*** End Patch"
-            }, cancellationToken: cancelled.Token).AsTask();
+            }, cancelled.Token);
             await Task.Delay(100, token);
             Assert(!queued.IsCompleted, "Active Bash holds the shared workspace lock.");
             await cancelled.CancelAsync();
@@ -166,7 +168,7 @@ internal static class PatchChecks
         finally
         {
             await File.WriteAllTextAsync(Path.Combine(root, "release"), "", CancellationToken.None);
-            var completed = Structured(await active);
+            var completed = McpSession.Data(await active);
             Assert(completed.GetProperty("exitCode").GetInt32() == 0, "Cancelling the queued patch leaves the active Bash call intact.");
         }
     }

@@ -1,87 +1,129 @@
 using System.ComponentModel;
-using System.Text.Json;
-using MiniMcp.Recovery;
+using System.Text.Json.Nodes;
+using MiniMcp.Configuration;
 using MiniMcp.Services.Patching;
 using MiniMcp.Services.Processes;
 using MiniMcp.Services.Workspace;
-using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using ToolRequest = ModelContextProtocol.Server.RequestContext<ModelContextProtocol.Protocol.CallToolRequestParams>;
 
 namespace MiniMcp.Tools;
 
 [McpServerToolType]
-internal sealed class WorkspaceTools(ProjectWorkspace workspace, BashRunner bash, PatchService patches)
+internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfiguration configuration)
 {
-    [McpServerTool(Name = "apply_patch", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Apply a *** Begin Patch / *** End Patch batch with Add File, Update File, Move to or Delete File headers. "
-        + "Use relative project paths and exact @@ context. dry_run=true returns the full review diff without writing. "
-        + "Actual writes save backups first and return a recovery change ID. Oversized diffs are rejected.")]
-    public async Task<PatchApplyResult> ApplyPatch(string patch, CancellationToken cancellationToken, bool dry_run = false)
+    private const string Binding = "Use project_id, workspace_id and session_id returned by open_session for this task. ";
+
+    [McpServerTool(Name = "list_projects", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
+    [Description("List registered projects and their workspaces. Choose an available workspace, asking the user if ambiguous, then call open_session.")]
+    public async Task<ProjectList> ListProjects(CancellationToken token)
     {
-        try
-        {
-            return await patches.ApplyAsync(patch, dry_run, cancellationToken);
-        }
-        catch (Exception error) when (error is WorkspaceException or RecordedPatchExecutionException or RecoveryFinalizationException)
-        {
-            throw new McpException(error.Message);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            throw new McpException("Could not validate project files or recovery storage. Check local storage and permissions.");
-        }
+        var entries = await runtime.ListAsync(token);
+        return new ProjectList([.. entries.GroupBy(e => e.Project).Select(group => new ProjectInfo(group.Key.Value,
+            [.. group.Select(WorkspaceInfo.From)]))]);
     }
 
-    [McpServerTool(Name = "bash", ReadOnly = false, Destructive = true, OpenWorld = true, UseStructuredContent = true)]
-    [Description("Run one noninteractive Bash command with the service account's file and network access. "
-        + "workdir is relative to the project root. Each call has closed stdin and a fresh shell. "
-        + "timeout_seconds is 1..600 (default 30). Returns exitCode (null on timeout), stdout, stderr, "
+    [McpServerTool(Name = "open_session", ReadOnly = false, Destructive = false, OpenWorld = false, UseStructuredContent = true,
+        OutputSchemaType = typeof(SessionInfo))]
+    [Description("Open an existing workspace without changing its branch. Retain all three returned IDs across calls and reconnects. Open another session to change workspaces.")]
+    public Task<CallToolResult> OpenSession(string project_id, string workspace_id, ToolRequest request, CancellationToken token)
+    {
+        return InvokeAsync(request, async caller =>
+        {
+            var session = await runtime.OpenAsync(new(project_id), new(workspace_id), caller,
+                SessionAccess.Bash | SessionAccess.Patch, token);
+            return ToolResults.Success(new SessionInfo(project_id, workspace_id, session.Handle.Id.Value));
+        });
+    }
+
+    [McpServerTool(Name = "close_session", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true,
+        OutputSchemaType = typeof(SessionClosed))]
+    [Description("Close this task's session, cancel queued work and running commands, and wait for pending file changes to finish. Files are preserved.")]
+    public Task<CallToolResult> CloseSession(string session_id, ToolRequest request)
+    {
+        return InvokeAsync(request, async caller =>
+        {
+            await runtime.CloseAsync(ParseId(session_id), caller);
+            return ToolResults.Success(new SessionClosed(true));
+        });
+    }
+
+    [McpServerTool(Name = "apply_patch", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true,
+        OutputSchemaType = typeof(ToolOutput<PatchApplyResult>))]
+    [Description(Binding + "Apply a *** Begin Patch / *** End Patch batch with Add File, Update File, Move to or Delete File headers. "
+        + "Use relative paths and exact @@ context. dry_run=true returns a review diff without writing. "
+        + "Actual writes save backups and return a change ID. Do not retry uncertain writes without checking the record.")]
+    public Task<CallToolResult> ApplyPatch(string project_id, string workspace_id, string session_id, string patch,
+        ToolRequest request, CancellationToken token, bool dry_run = false)
+    {
+        return ExecuteAsync(request, project_id, workspace_id, session_id, session => session.ApplyPatch(patch, dry_run, token));
+    }
+
+    [McpServerTool(Name = "bash", ReadOnly = false, Destructive = true, OpenWorld = true, UseStructuredContent = true,
+        OutputSchemaType = typeof(ToolOutput<BashResult>))]
+    [Description(Binding + "Run noninteractive Bash with the service account's file and network access. "
+        + "workdir is relative to the workspace. Each call has closed stdin and a fresh shell. "
+        + "timeout_seconds is 1..600 (default 30). data contains exitCode (null on timeout), stdout, stderr, "
         + "timedOut and outputTruncated. Each stream retains up to 16000 characters.")]
-    public async Task<BashResult> Bash(string command, CancellationToken cancellationToken, string workdir = ".",
-        int timeout_seconds = 30)
+    public Task<CallToolResult> Bash(string project_id, string workspace_id, string session_id, string command,
+        ToolRequest request, CancellationToken token, string workdir = ".", int timeout_seconds = 30)
+    {
+        return ExecuteAsync(request, project_id, workspace_id, session_id,
+            session => session.Bash(command, workdir, timeout_seconds, token));
+    }
+
+    [McpServerTool(Name = "read_file", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true,
+        OutputSchemaType = typeof(ToolOutput<ReadResult>))]
+    [Description(Binding + "Read up to 256 KiB of UTF-8 text from a relative workspace path. "
+        + "Line ranges are 1-based and inclusive. data contains line metadata and up to 16000 characters of raw text.")]
+    public Task<CallToolResult> ReadFile(string project_id, string workspace_id, string session_id, string path,
+        ToolRequest request, CancellationToken token, int start_line = 1, int? end_line = null)
+    {
+        return ExecuteAsync(request, project_id, workspace_id, session_id,
+            session => session.ReadFile(path, start_line, end_line, token));
+    }
+
+    private Task<CallToolResult> ExecuteAsync<T>(ToolRequest request, string project, string workspace, string id,
+        Func<ExecutionRuntime.ExecutionSession, ExecutionCall<T>> start)
+    {
+        return InvokeAsync(request, async caller =>
+        {
+            var handle = new SessionHandle(new(project), new(workspace), ParseId(id));
+            var call = start(new ExecutionRuntime.ExecutionSession(runtime, handle, caller));
+            var result = await call.Completion;
+            return ToolResults.FromExecution(handle, call.Key, result);
+        });
+    }
+
+    private async Task<CallToolResult> InvokeAsync(ToolRequest request, Func<SessionCaller, Task<CallToolResult>> invoke)
     {
         try
         {
-            return await bash.RunAsync(command, workdir, timeout_seconds, cancellationToken);
+            var subject = configuration.Access is null ? "local" : request.User?.FindFirst("sub")?.Value;
+            if (string.IsNullOrWhiteSpace(subject))
+                throw new WorkspaceException("The authenticated caller has no subject.");
+            string? conversation = null;
+            if (request.Params?.Meta?.TryGetPropertyValue("openai/session", out var value) == true)
+            {
+                if (value is not JsonValue text || !text.TryGetValue(out conversation) || string.IsNullOrWhiteSpace(conversation))
+                    throw new WorkspaceException("Invalid conversation metadata.");
+            }
+            return await invoke(new SessionCaller(subject, conversation));
         }
         catch (WorkspaceException error)
         {
-            throw new McpException(error.Message);
+            return ToolResults.Failure(CallOutcome.Rejected, error.Message);
         }
-        catch (Exception error) when (error is IOException or Win32Exception or UnauthorizedAccessException or TimeoutException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            throw new McpException("Could not run or clean up Bash. Check the executable and service account permissions.");
+            return ToolResults.Failure(CallOutcome.Failed, "Could not access the registered workspace.");
         }
     }
 
-    [McpServerTool(Name = "read_file", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Read up to 256 KiB of UTF-8 text from a relative project path. Line ranges are 1-based and inclusive. Returns raw content and line metadata, with content capped at 16000 characters.")]
-    public async Task<ReadResult> ReadFile(string path, CancellationToken cancellationToken, int start_line = 1,
-        int? end_line = null)
+    private static SessionId ParseId(string value)
     {
-        try
-        {
-            return await workspace.ReadFileAsync(path, start_line, end_line, cancellationToken);
-        }
-        catch (WorkspaceException error)
-        {
-            throw new McpException(error.Message);
-        }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-        {
-            throw new McpException("File does not exist.");
-        }
-        catch (UnauthorizedAccessException)
-        {
-            throw new McpException("Access denied by the operating system.");
-        }
-        catch (ArgumentException)
-        {
-            throw new McpException("Invalid project path.");
-        }
-        catch (IOException)
-        {
-            throw new McpException("Cannot read a regular file at that project path.");
-        }
+        return Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty
+            ? new SessionId(id) : throw new WorkspaceException("Use a session_id returned by open_session.");
     }
 }

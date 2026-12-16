@@ -1,12 +1,11 @@
 using System.Text.Json;
 using MiniMcp.Services.Processes;
-using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using static Check;
 
 internal static class BashChecks
 {
-    internal static async Task RunAsync(McpClient client, string project, BashActivity activity, CancellationToken token)
+    internal static async Task RunAsync(McpSession session, string project, BashActivity activity, CancellationToken token)
     {
         var directory = Directory.CreateDirectory(Path.Combine(project, "子 目录"));
         await File.WriteAllTextAsync(Path.Combine(directory.FullName, "你好.txt"), "目标行\n", token);
@@ -22,6 +21,11 @@ internal static class BashChecks
         var lines = query.GetProperty("stdout").GetString()!.ReplaceLineEndings("\n");
         Assert(lines == "你好.txt\n目标行\ntrue\n", $"Directory listing, search and Git output: {lines}");
         Assert(query.GetProperty("stderr").GetString()!.Contains("git", StringComparison.Ordinal), "Git is on the shell PATH.");
+        var stale = await CallAsync("pwd", ".", 30, token);
+        Assert(stale.IsError == true && stale.Meta?["minimcp/outcome"]?.GetValue<string>() == "Conflict",
+            "git init changed HEAD and the old binding cannot run another command.");
+        Assert((await session.CloseAsync(token)).IsError != true, "Close the pre-Git session.");
+        session = await McpSession.OpenAsync(session.Client, token);
 
         var nonzero = await RunAsync("read -r line && exit 99; printf '%s' \"$PWD\"; printf diagnostic >&2; exit 7", "子 目录");
         Assert(nonzero.GetProperty("exitCode").GetInt32() == 7, "Nonzero exits are structured results, and stdin is closed.");
@@ -73,16 +77,16 @@ internal static class BashChecks
 
         async Task<JsonElement> RunAsync(string command, string workdir = ".", int seconds = 30)
         {
-            return Structured(await CallAsync(command, workdir, seconds, token));
+            return McpSession.Data(await CallAsync(command, workdir, seconds, token));
         }
         Task<CallToolResult> CallAsync(string command, string workdir, int seconds, CancellationToken callToken)
         {
-            return client.CallToolAsync("bash", new Dictionary<string, object?>
+            return session.CallAsync("bash", new Dictionary<string, object?>
             {
                 ["command"] = command,
                 ["workdir"] = workdir,
                 ["timeout_seconds"] = seconds
-            }, cancellationToken: callToken).AsTask();
+            }, callToken);
         }
     }
 

@@ -244,6 +244,13 @@ function Test-ThemeNavigation($FirstTab, $SecondTab) {
 }
 
 function Invoke-McpTool([string]$Name, [hashtable]$Arguments, [switch]$ExpectError, [switch]$Background) {
+    if ($Name -in 'read_file', 'bash', 'apply_patch') {
+        $Arguments = @{
+            project_id = $script:workSession.project_id
+            workspace_id = $script:workSession.workspace_id
+            session_id = $script:workSession.session_id
+        } + $Arguments
+    }
     $call = @{
         jsonrpc = '2.0'; id = 1; method = 'tools/call'
         params = @{
@@ -273,7 +280,15 @@ function Invoke-McpTool([string]$Name, [hashtable]$Arguments, [switch]$ExpectErr
     $line = ($response.Content -split '\r?\n' | Where-Object { $_.StartsWith('data: ') } | Select-Object -First 1)
     $result = if ($line) { $line.Substring(6) | ConvertFrom-Json } else { $response.Content | ConvertFrom-Json }
     Assert-Check ($null -ne $result.result -and [bool]$result.result.isError -eq $ExpectError.IsPresent) "Unexpected MCP result for $Name."
+    if ($Name -in 'read_file', 'bash', 'apply_patch') {
+        return $result.result.structuredContent.data
+    }
     return $result.result.structuredContent
+}
+
+function Open-McpWorkSession {
+    $script:workSession = Invoke-McpTool open_session @{ project_id='default'; workspace_id='main' }
+    Assert-Check ($script:workSession.session_id -and $script:workSession.project_id -ceq 'default' -and $script:workSession.workspace_id -ceq 'main') 'Expected a bound workspace session.'
 }
 
 function Read-Mcp {
@@ -498,6 +513,7 @@ try {
         } else { $blocker.Stop() }
         $null = Eval $a "$action.click()"
         $null = Wait-Page $b "$state === 'Running' && document.querySelector('#run-id')?.textContent !== '$id'" 'fresh run after retry'
+        Open-McpWorkSession
         Read-Mcp
         $null = Invoke-Cdp $b.Socket 'Page.navigate' @{url="$webUrl/logs?runId=$id"}
         $null = Wait-Page $b "document.querySelector('#run-filter')?.value === '$id' && document.querySelectorAll('.logs input').length > 0" 'old session after restart'
@@ -522,6 +538,7 @@ try {
     Assert-Check ([guid]::TryParse($runId, [ref]$parsedRunId)) 'The displayed RunId is invalid.'
     Assert-Check ((Wait-Page $b $runningId 'tab B running state') -ceq $runId) 'Tab B observed a different RunId.'
     if ($SettingsRecovery) {
+        Open-McpWorkSession
         $other = $fixture.CreateSubdirectory('项目 B')
         $sample = Join-Path $project.FullName 'undo.txt'
         $encoding = [Text.UTF8Encoding]::new($true)
@@ -583,6 +600,7 @@ try {
         $null = Wait-Page $a "document.querySelector('#pending-settings')?.textContent.includes('项目 B')" 'pending changes on overview'
         $null = Eval $a 'document.querySelector("#pending-settings button").click()'
         $null = Wait-Page $a "($runningId) && document.querySelector('#run-id').textContent !== '$runId' && document.body.innerText.includes('项目 B')" 'restart applies the saved project'
+        Open-McpWorkSession
         $offline = Invoke-McpTool 'apply_patch' @{patch="*** Begin Patch`n*** Add File: offline.txt`n+local maintenance`n*** End Patch"}
         $offlineFile = Join-Path $other.FullName 'offline.txt'
         Assert-Check ([IO.File]::Exists($offlineFile)) 'The restarted MCP listener still used the previous workspace.'
@@ -623,7 +641,8 @@ try {
         Write-Output 'PASS two tabs share tunnel stop/start/fault/retry state while MCP keeps its RunId'
         return
     }
-    $originalLog = Wait-Page $b 'document.querySelector(".logs li:last-child span")?.textContent' 'startup log in tab B'
+    $originalLog = Wait-Page $b 'Array.from(document.querySelectorAll(".logs li span")).find(s => s.textContent.includes("MCP 已启动"))?.textContent' 'startup log in tab B'
+    Open-McpWorkSession
     Read-Mcp
     $onlyMcp = Invoke-WebRequest -Uri "$mcpUrl/sign-in" -SkipHttpErrorCheck -TimeoutSec 5
     Assert-Check ($onlyMcp.StatusCode -eq 404) 'The MCP port serves a management route.'
@@ -656,6 +675,7 @@ try {
     $null = Eval $c 'document.querySelector(".actions button:first-child").click()'
     $newRunId = Wait-Page $c $runningId 'restarted listener'
     Assert-Check ($newRunId -cne $runId) 'Restart reused the previous RunId.'
+    Open-McpWorkSession
     Read-Mcp
     Write-Output 'PASS management stays active after stop; restarting creates a new RunId and serves read_file'
 
@@ -674,6 +694,7 @@ try {
         Assert-Check ($calls[$i].Contains($newRunId) -and $calls[$i] -match $outcomes[$i]) "Unexpected tool summary at index $i."
     }
     Assert-Check ($export -notmatch 'private-|sample\.txt|second|printf|Begin Patch') 'Private tool inputs or output reached the exported log.'
+    Assert-Check ($export.Contains('open_session') -and $export.Contains('default/main') -and !$export.Contains($script:workSession.session_id)) 'Session logs must identify only the workspace.'
     Write-Output 'PASS run-filtered tool summaries and redacted log export'
 
     Test-BashCommandCards $c $project $newRunId

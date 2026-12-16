@@ -11,7 +11,7 @@ internal sealed class ToolCallLogging(Guid runId, RuntimeLogWriter write,
     internal async ValueTask<CallToolResult> InvokeAsync(RequestContext<CallToolRequestParams> request, CancellationToken token)
     {
         var tool = request.Params?.Name;
-        if (tool is not ("read_file" or "bash" or "apply_patch"))
+        if (tool is not ("read_file" or "bash" or "apply_patch" or "list_projects" or "open_session" or "close_session"))
             return await next(request, token);
 
         var started = Stopwatch.GetTimestamp();
@@ -33,7 +33,7 @@ internal sealed class ToolCallLogging(Guid runId, RuntimeLogWriter write,
             try
             {
                 var (level, outcome) = cancelled ? (LogLevel.Information, "已取消") : Describe(tool, result);
-                write(runId, level, $"{tool} · {elapsed.TotalMilliseconds:F0} ms · {outcome}");
+                write(runId, level, $"{tool} · {elapsed.TotalMilliseconds:F0} ms · {outcome}{Target(result)}");
             }
             catch (Exception)
             {
@@ -42,11 +42,26 @@ internal sealed class ToolCallLogging(Guid runId, RuntimeLogWriter write,
         }
     }
 
+    private static string Target(CallToolResult? result)
+    {
+        // Only echo identifiers returned by a successful, validated operation. Never log raw arguments or session IDs.
+        if (result?.StructuredContent is not { } output || !output.TryGetProperty("project_id", out var project))
+            return "";
+        var target = $" · {project.GetString()}/{output.GetProperty("workspace_id").GetString()}";
+        return output.TryGetProperty("callId", out var id) ? $"{target} · callId={id.GetGuid():D}" : target;
+    }
+
     private static (LogLevel Level, string Outcome) Describe(string tool, CallToolResult? result)
     {
         if (result is null || result.IsError is true)
-            return (LogLevel.Error, "失败");
-        if (result.StructuredContent is { } data)
+        {
+            var outcome = result?.Meta?["minimcp/outcome"]?.GetValue<string>();
+            var diagnostic = outcome == "Cancelled" ? "已取消" : outcome is null ? "失败" : $"失败 · {outcome}";
+            if (result?.Meta?["minimcp/patch"]?["changeId"] is { } id)
+                diagnostic += $" · changeId={id}";
+            return (outcome == "Cancelled" ? LogLevel.Information : LogLevel.Error, diagnostic);
+        }
+        if (result.StructuredContent is { } output && output.TryGetProperty("data", out var data))
         {
             if (tool == "bash")
             {

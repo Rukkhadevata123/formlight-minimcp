@@ -10,7 +10,6 @@ using Microsoft.IdentityModel.Protocols;
 using MiniMcp.Configuration;
 using MiniMcp.Recovery;
 using MiniMcp.Security;
-using MiniMcp.Services.Patching;
 using MiniMcp.Services.Processes;
 using MiniMcp.Services.Workspace;
 using MiniMcp.Tools;
@@ -25,22 +24,28 @@ public delegate void RuntimeLogWriter(Guid runId, LogLevel level, string message
 public sealed class McpRuntime : IAsyncDisposable
 {
     private readonly WebApplication _application;
-    private readonly ProjectWorkspace _workspace;
+    private readonly ExecutionRuntime _execution;
+    private static readonly ProjectId DefaultProject = new("default");
+    private static readonly WorkspaceId DefaultWorkspace = new("main");
     private readonly SemaphoreSlim _shutdown = new(1, 1);
     private bool _listenerStarted;
     private bool _hostDisposed;
 
-    private McpRuntime(WebApplication application, Uri address, ProjectWorkspace workspace, ManagedTunnel? tunnel, BashActivity bashActivity)
+    private McpRuntime(WebApplication application, Uri address, ExecutionRuntime execution, ManagedTunnel? tunnel)
     {
         _application = application;
         Address = address;
-        _workspace = workspace;
+        _execution = execution;
         Tunnel = tunnel;
-        BashActivity = bashActivity;
     }
 
     /// <summary>Local history access sharing the workspace and mutation lock with the running tools.</summary>
-    public LocalRecoverySession Recovery => field ??= _application.Services.GetRequiredService<LocalRecoverySession>();
+    public LocalRecoverySession Recovery => RecoveryFor(DefaultProject, DefaultWorkspace);
+
+    internal LocalRecoverySession RecoveryFor(ProjectId project, WorkspaceId workspace)
+    {
+        return _execution.Recovery(project, workspace);
+    }
 
     /// <summary>The base address of the running loopback listener.</summary>
     public Uri Address { get; private set; }
@@ -49,7 +54,7 @@ public sealed class McpRuntime : IAsyncDisposable
     public ManagedTunnel? Tunnel { get; }
 
     /// <summary>Live Bash calls for this listener.</summary>
-    public BashActivity BashActivity { get; }
+    public BashActivity BashActivity => _execution.Activity;
 
     /// <summary>Starts a loopback listener at the configured port.</summary>
     /// <param name="configuration">The validated project and listener settings.</param>
@@ -71,10 +76,11 @@ public sealed class McpRuntime : IAsyncDisposable
 
     internal static async Task<McpRuntime> StartAsync(RuntimeConfiguration configuration, int port,
         CancellationToken cancellationToken, Guid? runId = null, IDocumentRetriever? signingKeys = null,
-        RuntimeLogWriter? writeLog = null)
+        RuntimeLogWriter? writeLog = null, IEnumerable<ProjectDefinition>? projects = null)
     {
-        var workspace = new ProjectWorkspace(ProjectWorkspace.ValidateRoot(configuration.ProjectRoot),
-            configuration.SettingsFile);
+        projects ??= [new(DefaultProject, [new(DefaultWorkspace, configuration.ProjectRoot)])];
+        var catalog = await WorkspaceCatalog.CreateAsync(projects, configuration.SettingsFile,
+            configuration.RecoveryDirectory, cancellationToken, configuration.Tunnel?.TokenFile);
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
         {
             Args = [],
@@ -91,16 +97,10 @@ public sealed class McpRuntime : IAsyncDisposable
         // The CLI or management host owns signal handling and the runtime lifetime.
         builder.Services.AddSingleton<IHostLifetime>(new CallerControlledLifetime());
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(5));
-        builder.Services.AddSingleton(workspace);
         var currentRunId = runId ?? Guid.CreateVersion7();
-        var store = new RecoveryStore(currentRunId, configuration);
-        builder.Services.AddSingleton(services => new PatchService(workspace, store,
-            services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
-        builder.Services.AddSingleton(services => new LocalRecoverySession(workspace, services.GetRequiredService<PatchService>(),
-            store, services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
-        var bashActivity = new BashActivity();
-        builder.Services.AddSingleton(services => new BashRunner(workspace, configuration.BashPath, bashActivity,
-            services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
+        builder.Services.AddSingleton(_ => new ExecutionRuntime(catalog, configuration.BashPath, capacity: 128,
+            idleTimeout: TimeSpan.FromMinutes(30), runId: currentRunId));
+        builder.Services.AddSingleton(configuration);
         var access = configuration.Access;
         if (access is not null)
             CloudflareAccess.Register(builder.Services, access, signingKeys);
@@ -124,10 +124,19 @@ public sealed class McpRuntime : IAsyncDisposable
         var application = builder.Build();
         var tunnel = configuration.Tunnel is { } settings
             ? new ManagedTunnel(settings, configuration.BashPath, currentRunId, writeLog) : null;
-        var runtime = new McpRuntime(application, new Uri($"http://127.0.0.1:{port}"), workspace, tunnel, bashActivity);
+        ExecutionRuntime execution;
         try
         {
-            _ = runtime.Recovery;
+            execution = application.Services.GetRequiredService<ExecutionRuntime>();
+        }
+        catch
+        {
+            await application.DisposeAsync();
+            throw;
+        }
+        var runtime = new McpRuntime(application, new Uri($"http://127.0.0.1:{port}"), execution, tunnel);
+        try
+        {
             application.UseHostFiltering();
             application.Use(async (context, next) =>
             {
@@ -218,13 +227,13 @@ public sealed class McpRuntime : IAsyncDisposable
             {
                 try
                 {
-                    if (_listenerStarted)
-                        await _application.StopAsync();
+                    // Cancel sessions while Kestrel drains connected clients, including long-running Bash.
+                    var stopped = _listenerStarted ? _application.StopAsync() : Task.CompletedTask;
+                    await Task.WhenAll(stopped, _execution.DisposeAsync().AsTask());
                 }
                 finally
                 {
                     // Finish any active installation and close the listener even if tunnel cleanup needs a retry.
-                    using var lease = await _workspace.Mutations.EnterAsync();
                     await _application.DisposeAsync();
                     _hostDisposed = true;
                 }

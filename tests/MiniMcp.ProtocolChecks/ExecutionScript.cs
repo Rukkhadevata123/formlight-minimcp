@@ -16,6 +16,12 @@ internal static class ExecutionScript
     internal const string SecondAssertion = "Assert.Equal(\"乙\", actual)";
     internal const string EditFirst = "*** Begin Patch\n*** Update File: target.txt\n@@\n-base\n+first\n*** End Patch";
     internal const string EditSecond = "*** Begin Patch\n*** Update File: target.txt\n@@\n-base\n+second\n*** End Patch";
+    internal const string TestCommand = """
+        set -e
+        mkdir -p build
+        tail -n 1 target.txt > build/result
+        cat build/result
+        """;
 
     internal static async Task<PatchReceipt> EditAndTestAsync(ExecutionSession session, bool first, CancellationToken token)
     {
@@ -29,12 +35,7 @@ internal static class ExecutionScript
         Assert(applied.Outcome == CallOutcome.Completed && applied.Value?.Diff == preview.Value!.Diff
             && applied.Patch is { VerifiedState: PatchCommitState.Committed, RecordVerified: true, CleanupIncomplete: false },
             "Unchanged input produced the reviewed diff and a verified commit.");
-        var test = await session.Bash("""
-            set -e
-            mkdir -p build
-            tail -n 1 target.txt > build/result
-            cat build/result
-            """, token: token).Completion;
+        var test = await session.Bash(TestCommand, token: token).Completion;
         Assert(test.Value == new BashResult(0, first ? "first\n" : "second\n", "", false, false),
             "The test command sees only the selected worktree's edit.");
         var receipt = applied.Patch!;
@@ -57,8 +58,15 @@ internal static class ExecutionScript
 
     internal static async Task<Reply> RunAsync(ExecutionSession session, ToolCallId id, CancellationToken token)
     {
+        var command = SelectCommand(await ReadAssertionAsync(session, token));
+        var call = session.Bash(command, "checks", token: token);
+        return new Reply(id, call.Key, await call.Completion);
+    }
+
+    internal static string SelectCommand(string assertion)
+    {
         // Never interpolate the registry or the assertion text into a command.
-        var command = await ReadAssertionAsync(session, token) switch
+        return assertion switch
         {
             FirstAssertion => """
                 : > first.ready
@@ -70,7 +78,5 @@ internal static class ExecutionScript
                 """,
             _ => throw new InvalidOperationException("No preset command for this assertion.")
         };
-        var call = session.Bash(command, "checks", token: token);
-        return new Reply(id, call.Key, await call.Completion);
     }
 }

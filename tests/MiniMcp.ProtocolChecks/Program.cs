@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using MiniMcp;
 using MiniMcp.Configuration;
-using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using static Check;
 
@@ -21,7 +20,7 @@ if (args is ["--cleanup-fixture", .. var webArgs])
 if (args is ["--ownership-fixture", var file, var scenario])
     return await OwnershipHost.RunAsync(file, scenario);
 
-string[] groups = [testName, "sessions", "execution", "workspace_patches", "ownership", "bash", "configuration",
+string[] groups = [testName, "sessions", "execution", "workspace_patches", "ownership", "mcp_sessions", "bash", "configuration",
     "apply_patch", "patch_faults", "access", "tunnel", "management", "settings_recovery"];
 if (args is ["--filter", var group] && groups.Contains(group))
 {
@@ -42,7 +41,7 @@ try
         Console.WriteLine($"RUN {name}");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         await CheckGroupAsync(fixture.CreateSubdirectory(name), name, deadline.Token);
-        Console.WriteLine(name is "read_file" or "bash" or "apply_patch" or "access" or "tunnel"
+        Console.WriteLine(name is "read_file" or "mcp_sessions" or "bash" or "apply_patch" or "access" or "tunnel"
             ? $"PASS {name} (Streamable HTTP {protocolVersion})" : $"PASS {name}");
     }
 }
@@ -117,6 +116,14 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
     var configuration = await new ConfigurationStore(paths)
         .LoadAsync("local.json", config, cancellationToken: cancellationToken);
     Assert(configuration.RecoveryDirectory == paths.RecoveryDirectory, "Recovery defaults to the user's state directory.");
+    if (group == "mcp_sessions")
+    {
+        await McpWorkspaceChecks.RunAsync(fixture.CreateSubdirectory("local"), configuration, cancellationToken,
+            http => http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", credential));
+        await AccessChecks.CheckSessionsAsync(fixture.CreateSubdirectory("access"), new ConfigurationStore(paths),
+            Path.Combine(config, "access.json"), cancellationToken);
+        return;
+    }
     if (group == "configuration")
     {
         await ConfigurationChecks.RunAsync(paths, settings, fixture, cancellationToken);
@@ -165,37 +172,28 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
         Assert(!File.Exists(Path.Combine(project, "unauthorized.txt")), "An unauthenticated command never ran.");
     }
     http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-    var transport = new HttpClientTransport(new HttpClientTransportOptions
-    {
-        Endpoint = endpoint,
-        TransportMode = HttpTransportMode.StreamableHttp,
-        EnableStandaloneGetStream = false,
-        ConnectionTimeout = TimeSpan.FromSeconds(5)
-    }, http, loggerFactory: null, ownsHttpClient: false);
-    await using var client = await McpClient.CreateAsync(transport,
-        new McpClientOptions { ProtocolVersion = protocolVersion }, cancellationToken: cancellationToken);
+    await using var client = await McpSession.ConnectAsync(endpoint, http, cancellationToken);
 
-    var tools = await client.ListToolsAsync(cancellationToken: cancellationToken);
-    Assert(tools.Select(tool => tool.Name).Order().SequenceEqual(["apply_patch", "bash", testName]),
-        "The authenticated catalog contains exactly apply_patch, bash and read_file.");
+    await McpSession.CheckToolsAsync(client, cancellationToken);
+    var session = await McpSession.OpenAsync(client, cancellationToken);
     if (group == "apply_patch")
     {
-        await PatchChecks.RunAsync(client, runtime.Recovery, configuration, runId, cancellationToken);
+        await PatchChecks.RunAsync(session, runtime, configuration, runId, cancellationToken);
         return;
     }
     if (group == "bash")
     {
-        await BashChecks.RunAsync(client, project, runtime.BashActivity, cancellationToken);
-        await CheckHostStopAsync(configuration, http, cancellationToken);
+        await BashChecks.RunAsync(session, project, runtime.BashActivity, cancellationToken);
+        await CheckHostStopAsync(runtime, await McpSession.OpenAsync(client, cancellationToken), project, http, cancellationToken);
         return;
     }
-    var read = await client.CallToolAsync(testName, new Dictionary<string, object?>
+    var read = await session.CallAsync(testName, new Dictionary<string, object?>
     {
         ["path"] = sampleName,
         ["start_line"] = 2,
         ["end_line"] = 2
-    }, cancellationToken: cancellationToken);
-    var lines = Structured(read);
+    }, cancellationToken);
+    var lines = McpSession.Data(read);
     Assert(lines.GetProperty("path").GetString() == sampleName, "The result preserves the relative Unicode path.");
     Assert(lines.GetProperty("content").GetString() == secondLine, "Line two preserves its text and CRLF ending.");
     Assert(lines.GetProperty("startLine").GetInt32() == 2, "The returned start line is 2.");
@@ -203,12 +201,11 @@ static async Task CheckGroupAsync(DirectoryInfo fixture, string group, Cancellat
     Assert(lines.GetProperty("totalLines").GetInt32() == 3, "The file contains three lines.");
     Assert(!lines.GetProperty("truncated").GetBoolean(), "This range fits within the output budget.");
 
-    await ExpectReadErrorAsync(client, ".env", "private", cancellationToken);
-    await ExpectReadErrorAsync(client, "missing.txt", "does not exist", cancellationToken);
+    await ExpectReadErrorAsync(session, ".env", "private", cancellationToken);
+    await ExpectReadErrorAsync(session, "missing.txt", "does not exist", cancellationToken);
 
-    var reread = await client.CallToolAsync(testName, new Dictionary<string, object?> { ["path"] = sampleName },
-        cancellationToken: cancellationToken);
-    Assert(Structured(reread).GetProperty("content").GetString() == sample, "The same client reads after a tool error.");
+    var reread = await session.CallAsync(testName, new() { ["path"] = sampleName }, cancellationToken);
+    Assert(McpSession.Data(reread).GetProperty("content").GetString() == sample, "The same client reads after a tool error.");
     Assert(await File.ReadAllTextAsync(sampleFile, cancellationToken) == sample, "Reading leaves the file intact.");
     Assert(!Directory.Exists(paths.RecoveryDirectory), "Reads do not create recovery storage.");
 }
@@ -232,7 +229,7 @@ static async Task CheckAuthenticationAsync(HttpClient http, Uri endpoint, string
                 $"{method} responds to a {scenario} with a Bearer challenge.");
         }
 
-        using var authenticated = CreateToolRequest(endpoint, method);
+        using var authenticated = CreateToolRequest(endpoint, method, "list_projects", new { });
         authenticated.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
         using var accepted = await http.SendAsync(authenticated, cancellationToken);
         var body = await accepted.Content.ReadAsStringAsync(cancellationToken);
@@ -253,31 +250,29 @@ static async Task CheckAuthenticationAsync(HttpClient http, Uri endpoint, string
     Assert(badRequest.StatusCode == HttpStatusCode.BadRequest, "A valid token still requires an allowed Host.");
 }
 
-static async Task CheckHostStopAsync(RuntimeConfiguration configuration, HttpClient http, CancellationToken token)
+static async Task CheckHostStopAsync(McpRuntime runtime, McpSession session, string project, HttpClient http, CancellationToken token)
 {
-    var runtime = await McpRuntime.StartAsync(configuration, port: 0, token);
     using var request = CreateToolRequest(new Uri(runtime.Address, "/mcp"), "tools/call", "bash",
-        new { command = BashChecks.ChildCommand("stop") + "\nwait" });
+        session.Bind(new() { ["command"] = BashChecks.ChildCommand("stop") + "\nwait" }));
     Task<HttpResponseMessage> pending;
     await using (runtime)
     {
         // Keep the HTTP client connected while the owner stops this listener.
         pending = http.SendAsync(request, token);
-        await BashChecks.WaitForMarkerAsync(configuration.ProjectRoot, "stop", token);
+        await BashChecks.WaitForMarkerAsync(project, "stop", token);
     }
     using var response = await pending;
     Assert(runtime.BashActivity.GetCalls().Count == 0, "Stopping the listener clears its live Bash command.");
     var body = await response.Content.ReadAsStringAsync(token);
     Assert(!body.Contains("\"exitCode\":0", StringComparison.Ordinal), "Host stop interrupted the command.");
     await Task.Delay(TimeSpan.FromSeconds(4), token);
-    Assert(!File.Exists(Path.Combine(configuration.ProjectRoot, "stop.late")), "Host stop cleaned up the live child.");
+    Assert(!File.Exists(Path.Combine(project, "stop.late")), "Host stop cleaned up the live child.");
 }
 
 
-static async Task ExpectReadErrorAsync(McpClient client, string path, string message, CancellationToken cancellationToken)
+static async Task ExpectReadErrorAsync(McpSession session, string path, string message, CancellationToken cancellationToken)
 {
-    var result = await client.CallToolAsync(testName, new Dictionary<string, object?> { ["path"] = path },
-        cancellationToken: cancellationToken);
+    var result = await session.CallAsync(testName, new() { ["path"] = path }, cancellationToken);
     Assert(result.IsError == true, $"{path} returns a tool error.");
     Assert(result.StructuredContent is null, $"{path} returns no structured content.");
     Assert(result.Content.OfType<TextContentBlock>().Any(block => block.Text.Contains(message, StringComparison.Ordinal)),

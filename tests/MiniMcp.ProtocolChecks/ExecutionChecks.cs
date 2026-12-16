@@ -17,8 +17,7 @@ internal static class ExecutionChecks
     {
         using var roots = new WorkspaceFixture(fixture);
         var catalog = await roots.CreateCatalogAsync(token);
-        await SeedAsync(roots.FirstRoot, FirstAssertion, token);
-        await SeedAsync(roots.SecondRoot, SecondAssertion, token);
+        await roots.SeedScriptAsync(token);
         await CheckStartFailureAsync(catalog, roots, token);
         await using var runtime = new ExecutionRuntime(catalog, BashExecutable.Find(null), 12, TimeSpan.FromMinutes(5));
         runtime.Activity.Changed += () => throw new InvalidOperationException("Observer failure");
@@ -36,13 +35,6 @@ internal static class ExecutionChecks
         await CheckShutdownAsync(runtime, roots.SecondRoot, b, token);
         Assert(runtime.Activity.GetCalls().Count == 0, "No commands remain active after shutdown.");
         Assert(!Directory.Exists(roots.Recovery), "Reads and Bash do not create patch history.");
-    }
-
-    private static async Task SeedAsync(string root, string assertion, CancellationToken token)
-    {
-        Directory.CreateDirectory(Path.Combine(root, "checks"));
-        await File.WriteAllTextAsync(Path.Combine(root, Registry), Source + "\nignored", token);
-        await File.WriteAllTextAsync(Path.Combine(root, Source), "test\n" + assertion, token);
     }
 
     private static async Task CheckAccessAsync(ExecutionRuntime runtime, WorkspaceFixture roots, CancellationToken token)

@@ -8,6 +8,7 @@ internal readonly record struct ProjectId(string Value);
 internal readonly record struct WorkspaceId(string Value);
 internal sealed record ProjectDefinition(ProjectId Id, ImmutableArray<WorkspaceDefinition> Workspaces);
 internal sealed record WorkspaceDefinition(WorkspaceId Id, string Root);
+internal sealed record WorkspaceSummary(ProjectId Project, WorkspaceId Workspace, bool Available, string? Head);
 
 internal sealed record WorkspaceExecution(WorkspaceRevision Target, CallProgress Progress);
 
@@ -40,6 +41,25 @@ internal sealed class WorkspaceCatalog
 
     internal IEnumerable<(ProjectWorkspace Workspace, WorkspaceLocation Location)> Workspaces =>
         _workspaces.Values.Select(workspace => (workspace, new WorkspaceLocation(_settingsFile, workspace.Root, _recoveryDirectory)));
+
+    internal async Task<IReadOnlyList<WorkspaceSummary>> ListAsync(CancellationToken token)
+    {
+        var entries = new List<WorkspaceSummary>(_workspaces.Count);
+        foreach (var ((project, id), workspace) in _workspaces)
+        {
+            try
+            {
+                var revision = await workspace.CaptureRevisionAsync(token);
+                entries.Add(new(project, id, true, revision.Head));
+            }
+            catch (Exception error) when (error is WorkspaceException or IOException or UnauthorizedAccessException)
+            {
+                // One missing worktree must not hide other projects or expose the local path.
+                entries.Add(new(project, id, false, null));
+            }
+        }
+        return entries;
+    }
 
     internal ProjectWorkspace Resolve(ProjectId project, WorkspaceId workspace)
     {

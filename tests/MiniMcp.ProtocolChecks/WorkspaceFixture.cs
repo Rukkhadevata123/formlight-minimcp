@@ -15,6 +15,10 @@ internal sealed class WorkspaceFixture(DirectoryInfo fixture) : IDisposable
     internal string Settings { get; } = Path.Combine(fixture.FullName, "settings.json");
     internal string Recovery { get; } = Path.Combine(fixture.FullName, "recovery");
 
+    // Reuse a workspace short name across projects to exercise both parts of the key.
+    internal ProjectDefinition[] Projects =>
+        [new(Repo, [new(First, FirstRoot), new(Second, SecondRoot)]), new(Plain, [new(First, PlainRoot)])];
+
     internal async Task<WorkspaceCatalog> CreateCatalogAsync(CancellationToken token)
     {
         await GitAsync(MainRoot, token, "init", "-q", "-b", "main");
@@ -28,10 +32,20 @@ internal sealed class WorkspaceFixture(DirectoryInfo fixture) : IDisposable
         await File.WriteAllTextAsync(Path.Combine(SecondRoot, "README.md"), "title\n乙\r\nend", token);
         await File.WriteAllTextAsync(Path.Combine(PlainRoot, "README.md"), "title\n丙\r\nend", token);
 
-        // Reuse a workspace short name across projects to exercise both parts of the key.
-        ProjectDefinition[] projects =
-            [new(Repo, [new(First, FirstRoot), new(Second, SecondRoot)]), new(Plain, [new(First, PlainRoot)])];
-        return await WorkspaceCatalog.CreateAsync(projects, Settings, Recovery, token);
+        return await WorkspaceCatalog.CreateAsync(Projects, Settings, Recovery, token);
+    }
+
+    internal async Task SeedScriptAsync(CancellationToken token)
+    {
+        await SeedAsync(FirstRoot, ExecutionScript.FirstAssertion);
+        await SeedAsync(SecondRoot, ExecutionScript.SecondAssertion);
+
+        async Task SeedAsync(string root, string assertion)
+        {
+            Directory.CreateDirectory(Path.Combine(root, "checks"));
+            await File.WriteAllTextAsync(Path.Combine(root, ExecutionScript.Registry), ExecutionScript.Source + "\nignored", token);
+            await File.WriteAllTextAsync(Path.Combine(root, ExecutionScript.Source), "test\n" + assertion, token);
+        }
     }
 
     public void Dispose()

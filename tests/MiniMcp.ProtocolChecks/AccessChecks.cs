@@ -12,7 +12,6 @@ using MiniMcp;
 using MiniMcp.Configuration;
 using MiniMcp.Security;
 using MiniMcp.Services.Processes;
-using ModelContextProtocol.Client;
 using static Check;
 
 internal static class AccessChecks
@@ -21,6 +20,26 @@ internal static class AccessChecks
     private const string Origin = "https://mcp.example.test";
     private const string Audience = "fixture-app";
     private const string TokenName = "connector-fixture.token";
+
+    internal static async Task CheckSessionsAsync(DirectoryInfo fixture, ConfigurationStore store, string file, CancellationToken token)
+    {
+        var settings = new McpSettings(2, "../project", new("CloudflareAccess", Origin, "fixture", Audience),
+            RecoveryDirectory: Path.Combine(fixture.FullName, "history"));
+        var document = await store.SaveSettingsAsync(new(file, settings, null), token);
+        var configuration = await store.ValidateDraftAsync(document, token);
+        using var rsa = RSA.Create(2048);
+        var key = new RsaSecurityKey(rsa) { KeyId = "fixture" };
+        await McpWorkspaceChecks.RunAsync(fixture, configuration, token,
+            http => Authenticate(http, "private-user"), new TestKeys(rsa.ExportParameters(false)),
+            http => Authenticate(http, "private-other"));
+
+        void Authenticate(HttpClient http, string subject)
+        {
+            http.DefaultRequestHeaders.Host = new Uri(Origin).Host;
+            http.DefaultRequestHeaders.Add("Origin", Origin);
+            http.DefaultRequestHeaders.Add(CloudflareAccess.AssertionHeader, Sign(key, subject: subject));
+        }
+    }
 
     internal static async Task RunAsync(ConfigurationStore store, string file, string project, bool managed, CancellationToken token)
     {
@@ -91,30 +110,22 @@ internal static class AccessChecks
             http.DefaultRequestHeaders.Host = new Uri(Origin).Host;
             http.DefaultRequestHeaders.Add("Origin", Origin);
             http.DefaultRequestHeaders.Add(CloudflareAccess.AssertionHeader, valid);
-            var transport = new HttpClientTransport(new HttpClientTransportOptions
-            {
-                Endpoint = endpoint,
-                TransportMode = HttpTransportMode.StreamableHttp,
-                EnableStandaloneGetStream = false
-            }, http, ownsHttpClient: false);
-            await using var client = await McpClient.CreateAsync(transport, new McpClientOptions { ProtocolVersion = ProtocolVersion },
-                cancellationToken: token);
-            var tools = await client.ListToolsAsync(cancellationToken: token);
-            Assert(tools.Select(tool => tool.Name).Order().SequenceEqual(["apply_patch", "bash", "read_file"]), "Access catalog.");
-            await ReadMarkerAsync(client, token);
+            await using var client = await McpSession.ConnectAsync(endpoint, http, token);
+            await McpSession.CheckToolsAsync(client, token);
+            var session = await McpSession.OpenAsync(client, token);
+            await ReadMarkerAsync(session, token);
             if (managed)
             {
-                lastPid = await CheckConnectorAsync(runtime.Tunnel!, marker, client, token);
+                lastPid = await CheckConnectorAsync(runtime.Tunnel!, marker, session, token);
             }
             else
             {
-                var shell = Structured(await client.CallToolAsync("bash", new Dictionary<string, object?> { ["command"] = "printf access-ok" },
-                    cancellationToken: token));
+                var shell = McpSession.Data(await session.CallAsync("bash", new() { ["command"] = "printf access-ok" }, token));
                 Assert(shell.GetProperty("stdout").GetString() == "access-ok", "Authorized Bash call.");
-                var patch = Structured(await client.CallToolAsync("apply_patch", new Dictionary<string, object?>
+                var patch = McpSession.Data(await session.CallAsync("apply_patch", new Dictionary<string, object?>
                 {
                     ["patch"] = "*** Begin Patch\n*** Add File: result.txt\n+accepted\n*** End Patch"
-                }, cancellationToken: token));
+                }, token));
                 Assert(patch.GetProperty("commit").GetProperty("runId").GetGuid() == runId, "Authorized patch belongs to this run.");
                 Assert(await File.ReadAllTextAsync(Path.Combine(project, "result.txt"), token) == "accepted\n", "Authorized patch reached disk.");
             }
@@ -160,7 +171,7 @@ internal static class AccessChecks
         {
             ("missing", null), ("malformed", "invalid"), ("wrong signature", Sign(other)), ("wrong issuer", Sign(key, issuer: Origin)),
             ("wrong audience", Sign(key, audience: "another-app")), ("expired", Sign(key, offset: -120)),
-            ("not yet valid", Sign(key, offset: 120))
+            ("not yet valid", Sign(key, offset: 120)), ("missing subject", Sign(key, subject: null))
         };
         foreach (var (name, assertion) in cases)
         {
@@ -187,20 +198,21 @@ internal static class AccessChecks
         Assert(ambiguous.StatusCode == HttpStatusCode.Unauthorized, "Ambiguous assertion headers are rejected.");
     }
 
-    private static async Task ReadMarkerAsync(McpClient client, CancellationToken token)
+    private static async Task ReadMarkerAsync(McpSession client, CancellationToken token)
     {
-        var result = Structured(await client.CallToolAsync("read_file", new Dictionary<string, object?> { ["path"] = "marker.txt" },
-            cancellationToken: token));
+        var result = McpSession.Data(await client.CallAsync("read_file", new() { ["path"] = "marker.txt" }, token));
         Assert(result.GetProperty("content").GetString() == "local fixture", "Authenticated reader reaches the original workspace.");
     }
 
-    private static string Sign(SecurityKey key, string issuer = Issuer, string audience = Audience, int offset = 0)
+    private static string Sign(SecurityKey key, string issuer = Issuer, string audience = Audience, int offset = 0,
+        string? subject = "fixture-user")
     {
         var now = DateTime.UtcNow.AddMinutes(offset);
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = issuer,
             Audience = audience,
+            Claims = subject is null ? null : new Dictionary<string, object> { ["sub"] = subject },
             NotBefore = now.AddMinutes(-1),
             Expires = now.AddMinutes(2),
             IssuedAt = now,
@@ -270,7 +282,7 @@ internal static class AccessChecks
         return 17;
     }
 
-    private static async Task<int> CheckConnectorAsync(ManagedTunnel tunnel, string marker, McpClient client, CancellationToken token)
+    private static async Task<int> CheckConnectorAsync(ManagedTunnel tunnel, string marker, McpSession client, CancellationToken token)
     {
         var first = await ReadPidAsync();
         Assert(tunnel.Snapshot.State == TunnelState.Running, "The managed connector started with the listener.");

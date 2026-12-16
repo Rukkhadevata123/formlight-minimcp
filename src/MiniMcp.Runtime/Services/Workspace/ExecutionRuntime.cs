@@ -42,14 +42,16 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
     private readonly CancellationTokenSource _stopping = new();
     private readonly Lazy<Task> _shutdown;
 
-    internal Guid RunId { get; } = Guid.CreateVersion7();
+    internal Guid RunId { get; }
     internal BashActivity Activity { get; } = new();
     internal event Action<CallKey, CallOutcome>? Completed;
 
     internal ExecutionRuntime(WorkspaceCatalog catalog, string bashPath, int capacity, TimeSpan idleTimeout,
         Func<PatchCommitStage, int, Task>? patchCheckpoint = null,
-        Func<RecoveryManifestReplacementStage, string, Task>? replacementCheckpoint = null, bool readOnly = false)
+        Func<RecoveryManifestReplacementStage, string, Task>? replacementCheckpoint = null, bool readOnly = false,
+        Guid? runId = null)
     {
+        RunId = runId ?? Guid.CreateVersion7();
         _catalog = catalog;
         _sessions = new WorkspaceSessions(catalog, capacity, idleTimeout);
         _shutdown = new Lazy<Task>(StopAsync);
@@ -82,6 +84,16 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
     {
         if (_readOnly)
             throw new WorkspaceException("This execution runtime is read-only.");
+    }
+
+    internal Task<IReadOnlyList<WorkspaceSummary>> ListAsync(CancellationToken token)
+    {
+        return _catalog.ListAsync(token);
+    }
+
+    internal Task CloseAsync(SessionId id, SessionCaller caller)
+    {
+        return _sessions.CloseAsync(id, caller);
     }
 
     // Only the local host receives a recovery coordinator. Sessions cannot approve an inverse patch.
@@ -133,7 +145,7 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
 
         internal Task CloseAsync()
         {
-            return runtime._sessions.CloseAsync(handle.Id, caller);
+            return runtime.CloseAsync(handle.Id, caller);
         }
     }
 
@@ -231,6 +243,18 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
         {
             var outcome = error is WorkspaceConflictException ? CallOutcome.Conflict : CallOutcome.Rejected;
             return new(outcome, default, progress.Cleanup, error.Message, progress.Patch);
+        }
+        catch (Exception error) when (typeof(T) == typeof(SessionReadResult)
+            && error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            var message = error switch
+            {
+                FileNotFoundException or DirectoryNotFoundException => "File does not exist.",
+                UnauthorizedAccessException => "Access denied by the operating system.",
+                ArgumentException => "Invalid project path.",
+                _ => "Cannot read a regular file at that project path."
+            };
+            return new(CallOutcome.Failed, default, progress.Cleanup, message);
         }
         catch (Exception error) when (error is IOException or Win32Exception or UnauthorizedAccessException
             or TimeoutException or ArgumentException or JsonException or InvalidDataException)

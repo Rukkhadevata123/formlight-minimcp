@@ -2,10 +2,13 @@
 
 MiniMcp 是运行在个人电脑上的跨平台 MCP 服务（Windows / Linux），提供命令行（CLI）与浏览器本机管理界面（Blazor WebUI）。外部 MCP 客户端通过本机 Bearer 令牌或 Cloudflare Access 认证后，即可通过 Streamable HTTP 访问选定的本机项目。
 
-服务固定提供三个工具：
+服务提供六个工具。先列出项目并建立工作会话，后续调用带上该会话的三项标识。
 
 | 工具 | 用途 | 关键边界 |
 | --- | --- | --- |
+| `list_projects` | 列出已登记的项目和工作区、可用性与 Git 状态 | 不返回本机根目录路径 |
+| `open_session` | 用 `project_id` 和 `workspace_id` 建立会话，返回两项 ID 和 `session_id` | 只打开已有工作区，不会切换分支 |
+| `close_session` | 用 `session_id` 关闭会话，取消等待中的操作和正在运行的命令 | 等待已开始的文件安装收尾，保留磁盘修改 |
 | `read_file` | 按 1 开始的包含式行号读取项目内 UTF-8 文本文件 | 仅限项目相对路径，单文件上限 256 KiB，返回正文上限 16,000 字符；拒绝符号链接与私密路径。 |
 | `bash` | 启动一次非交互 Bash，用于目录列举、文本搜索、Git 查询与构建 | 默认工作目录为项目根，以启动 MiniMcp 的系统账号权限执行；超时范围 1–600 秒，结束后清理同组子进程；副作用不在补丁恢复范围内。 |
 | `apply_patch` | 预览（`dry_run=true`）或应用多文件文本补丁（新增、更新、移动、删除） | 实际写入前整批预检并自动保存完整恢复记录；支持在本机管理页查看未截断反向 diff 并明确确认恢复。 |
@@ -14,7 +17,7 @@ MiniMcp 面向所有者授权的客户端：由所有者通过 CLI 或本机管�
 
 ## 开始使用
 
-MiniMcp 运行在 Windows x64 与 Linux x64，需要 **ASP.NET Core Runtime 11.0.1 或后续 11.0 补丁版**（从源码构建需要 **.NET 11 SDK**）。Bash 在 Windows 上依赖 [Git for Windows](https://git-scm.com/install/windows) 的 Git Bash，在 Linux 上依赖 Bash 与 `util-linux` 提供的 `/usr/bin/setsid`。项目根为 Git 工作区时，补丁和恢复需要在服务账号的 `PATH` 中找到 `git`。Bash 搜索可用 `rg` 或 `grep`，启用受管隧道时需要 [cloudflared](https://developers.cloudflare.com/tunnel/downloads/)。项目不自动下载这些外部程序。
+MiniMcp 运行在 Windows x64 与 Linux x64，需要 **ASP.NET Core Runtime 11.0.1 或后续 11.0 补丁版**（从源码构建需要 **.NET 11 SDK**）。Bash 在 Windows 上依赖 [Git for Windows](https://git-scm.com/install/windows) 的 Git Bash，在 Linux 上依赖 Bash 与 `util-linux` 提供的 `/usr/bin/setsid`。项目根为 Git 工作区时，建立会话、补丁和恢复需要在服务账号的 `PATH` 中找到 `git`。Bash 搜索可用 `rg` 或 `grep`，启用受管隧道时需要 [cloudflared](https://developers.cloudflare.com/tunnel/downloads/)。项目不自动下载这些外部程序。
 
 **升级前请核对恢复记录。** 新清单记录目录身份和 Git 状态，旧格式 1 的备份原样保留，无法在新版中直接恢复。详见[使用指南](docs/usage.md)。
 
@@ -102,6 +105,8 @@ dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 
 - **本机 `Local` 模式**：在 MCP 客户端连接 `http://127.0.0.1:8000/mcp`（端口以配置为准），传输方式为 Streamable HTTP，请求头携带 `Authorization: Bearer <local-mcp-token 内容>`。本机健康检查为 `http://127.0.0.1:8000/healthz`。
 - **远程 `CloudflareAccess` 模式**：使用 Cloudflare Access、Managed OAuth 与 Tunnel 接入远程客户端（例如 ChatGPT 网页版），详见 [Cloudflare 远程接入指南](docs/cloudflare.md)。切勿将 `Local` 模式或管理端端口暴露到公网。
+
+**升级后请刷新客户端的工具清单。** 当前 v2 配置中的 `projectRoot` 对应项目 `default` 和工作区 `main`。多个对话可以各开一个工作会话，共用这个目录。多项目登记尚未接入配置文件和管理页。旧客户端缺少会话参数的调用会失败。三个执行工具的业务结果位于 `structuredContent.data`，详见[会话调用示例](docs/usage.md)。
 
 ## 界面预览
 
