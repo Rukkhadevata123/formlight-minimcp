@@ -46,7 +46,11 @@ internal static class RecoveryManifestJson
     internal static void ValidateFields(RecoveryManifest manifest)
     {
         ArgumentNullException.ThrowIfNull(manifest);
-        Require(manifest.SchemaVersion == 1, "$.schemaVersion", "Unsupported recovery schemaVersion; expected 1.");
+        Require(manifest.SchemaVersion == 2, "$.schemaVersion", "Unsupported recovery schemaVersion; expected 2.");
+        Require(manifest.Workspace is not null && manifest.Workspace.Identity != default,
+            "$.workspace.identity", "A directory identity is required.");
+        Require(manifest.Workspace!.Head is null || !string.IsNullOrWhiteSpace(manifest.Workspace.Head),
+            "$.workspace.head", "A Git branch or detached commit must not be blank.");
         Require(Enum.IsDefined(manifest.State), "$.state", "Unknown recovery record state.");
         Require(manifest.ChangeId != Guid.Empty, "$.changeId", "A nonempty change ID is required.");
         Require(manifest.RunId != Guid.Empty, "$.runId", "A nonempty run ID is required.");

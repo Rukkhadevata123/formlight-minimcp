@@ -45,7 +45,16 @@ internal sealed class RecoveryPreviewService
         var conflicts = new List<RecoveryConflict>();
         PatchDiff? diff = null;
         ImmutableArray<PatchDiffChange> changes = [];
-        if (record.Manifest.State == RecoveryRecordState.Committed)
+        try
+        {
+            await record.Manifest.Workspace.VerifyAsync(_workspace, cancellationToken);
+        }
+        catch (WorkspaceException error)
+        {
+            conflicts.Add(new(null, "WorkspaceChanged", error.Message));
+        }
+        var inspectFiles = record.Manifest.State == RecoveryRecordState.Committed && conflicts.Count == 0;
+        if (inspectFiles)
         {
             var files = await ObserveAsync(record.Manifest, conflicts, cancellationToken).ConfigureAwait(false);
             if (conflicts.Count == 0)
@@ -64,7 +73,7 @@ internal sealed class RecoveryPreviewService
         var latest = await _store.LoadAsync(changeId, cancellationToken).ConfigureAwait(false);
         if (!SameRecord(record, latest))
             conflicts.Add(new(null, "RecordChanged", "The recovery record changed during preview; reload it before continuing."));
-        if (record.Manifest.State == RecoveryRecordState.Committed)
+        if (inspectFiles)
             _ = await ObserveAsync(record.Manifest, conflicts, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return CreateInspection(changeId, record, diff, changes, conflicts);

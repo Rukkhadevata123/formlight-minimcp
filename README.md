@@ -14,7 +14,9 @@ MiniMcp 面向所有者授权的客户端：由所有者通过 CLI 或本机管�
 
 ## 开始使用
 
-MiniMcp 运行在 Windows x64 与 Linux x64，需要 **ASP.NET Core Runtime 11.0.1 或后续 11.0 补丁版**（从源码构建需要 **.NET 11 SDK**）。Bash 在 Windows 上依赖 [Git for Windows](https://git-scm.com/install/windows) 的 Git Bash，在 Linux 上依赖 Bash 与 `util-linux` 提供的 `/usr/bin/setsid`；如需在 `bash` 中执行搜索或 Git 查询，请在 `PATH` 中安装 `rg` / `grep` 与 `git`；启用受管隧道时需要 [cloudflared](https://developers.cloudflare.com/tunnel/downloads/)。项目不自动下载这些外部程序。
+MiniMcp 运行在 Windows x64 与 Linux x64，需要 **ASP.NET Core Runtime 11.0.1 或后续 11.0 补丁版**（从源码构建需要 **.NET 11 SDK**）。Bash 在 Windows 上依赖 [Git for Windows](https://git-scm.com/install/windows) 的 Git Bash，在 Linux 上依赖 Bash 与 `util-linux` 提供的 `/usr/bin/setsid`。项目根为 Git 工作区时，补丁和恢复需要在服务账号的 `PATH` 中找到 `git`。Bash 搜索可用 `rg` 或 `grep`，启用受管隧道时需要 [cloudflared](https://developers.cloudflare.com/tunnel/downloads/)。项目不自动下载这些外部程序。
+
+**升级前请核对恢复记录。** 新清单记录目录身份和 Git 状态，旧格式 1 的备份原样保留，无法在新版中直接恢复。详见[使用指南](docs/usage.md)。
 
 ### 1. 准备配置文件与本机凭据
 

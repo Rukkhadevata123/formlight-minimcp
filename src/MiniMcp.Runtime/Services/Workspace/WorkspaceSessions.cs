@@ -11,6 +11,7 @@ internal readonly record struct SessionCaller(string Subject, string? Conversati
     }
 }
 internal sealed record SessionReadResult(ProjectId Project, WorkspaceId Workspace, ReadResult File);
+internal sealed record SessionGrant(SessionAccess Access, WorkspaceRevision Target);
 
 // This table belongs to one run. No transport state or caller-supplied paths select the workspace.
 internal sealed class WorkspaceSessions : IAsyncDisposable
@@ -35,7 +36,7 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
     }
 
     internal SessionHandle Open(ProjectId project, WorkspaceId workspace, SessionCaller caller,
-        WorkspaceRevision? commandTarget = null)
+        SessionGrant? grant = null)
     {
         caller.Validate();
         _ = _catalog.Resolve(project, workspace);
@@ -53,7 +54,7 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
                 throw new WorkspaceException("The session limit has been reached. Close an idle session or retry later.");
 
             var handle = new SessionHandle(project, workspace, new SessionId(Guid.NewGuid()));
-            _sessions.Add(handle.Id, new Session(handle, caller, commandTarget, now));
+            _sessions.Add(handle.Id, new Session(handle, caller, grant, now));
             return handle;
         }
     }
@@ -76,14 +77,17 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
             operation(_catalog.Resolve(handle.Project, handle.Workspace), cancellation), token, key);
     }
 
-    internal Task<T> RunCommandAsync<T>(SessionHandle handle, SessionCaller caller, CallKey key,
-        Func<ProjectWorkspace, WorkspaceRevision, CancellationToken, Task<T>> operation, CancellationToken token)
+    internal Task<T> RunMutationAsync<T>(SessionHandle handle, SessionCaller caller, SessionAccess required,
+        CallProgress progress, Func<ProjectWorkspace, WorkspaceExecution, CancellationToken, Task<T>> operation,
+        CancellationToken token)
     {
         return RunPinnedAsync(handle, caller, (entry, cancellation) =>
         {
-            var target = entry.CommandTarget ?? throw new WorkspaceException("This session does not allow Bash.");
-            return operation(_catalog.Resolve(handle.Project, handle.Workspace), target, cancellation);
-        }, token, key);
+            if (entry.Grant is not { } grant || !grant.Access.HasFlag(required))
+                throw new WorkspaceException("This session does not allow the requested operation.");
+            var workspace = _catalog.Resolve(handle.Project, handle.Workspace);
+            return operation(workspace, new WorkspaceExecution(grant.Target, progress), cancellation);
+        }, token, progress.Key);
     }
 
     // Pin the session while work is queued or running. Never hold the table lock over I/O.
@@ -201,11 +205,11 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
         return entry.Closing is null && entry.Active == 0 && _clock.GetElapsedTime(entry.IdleSince, now) >= _idleTimeout;
     }
 
-    private sealed class Session(SessionHandle handle, SessionCaller caller, WorkspaceRevision? commandTarget, long now)
+    private sealed class Session(SessionHandle handle, SessionCaller caller, SessionGrant? grant, long now)
     {
         internal SessionHandle Handle { get; } = handle;
         internal SessionCaller Caller { get; } = caller;
-        internal WorkspaceRevision? CommandTarget { get; } = commandTarget;
+        internal SessionGrant? Grant { get; } = grant;
         internal long IdleSince { get; set; } = now;
         internal int Active { get; set; }
         internal CancellationTokenSource Stop { get; } = new();

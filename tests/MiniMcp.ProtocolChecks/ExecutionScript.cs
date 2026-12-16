@@ -1,3 +1,4 @@
+using MiniMcp.Services.Patching;
 using MiniMcp.Services.Processes;
 using MiniMcp.Services.Workspace;
 using static Check;
@@ -13,6 +14,34 @@ internal static class ExecutionScript
     internal const string Source = "checks/verify.txt";
     internal const string FirstAssertion = "Assert.Equal(\"甲\", actual)";
     internal const string SecondAssertion = "Assert.Equal(\"乙\", actual)";
+    internal const string EditFirst = "*** Begin Patch\n*** Update File: target.txt\n@@\n-base\n+first\n*** End Patch";
+    internal const string EditSecond = "*** Begin Patch\n*** Update File: target.txt\n@@\n-base\n+second\n*** End Patch";
+
+    internal static async Task<PatchReceipt> EditAndTestAsync(ExecutionSession session, bool first, CancellationToken token)
+    {
+        var input = await session.ReadFile("target.txt", token: token).Completion;
+        Assert(input.Value?.File.Content == "header\nbase\n", "The script recognizes the checked-out input.");
+        var patch = first ? EditFirst : EditSecond;
+        var preview = await session.ApplyPatch(patch, true, token).Completion;
+        Assert(preview is { Outcome: CallOutcome.Completed, Value: { DryRun: true, Commit: null }, Patch: null }
+            && preview.Value.Statistics is { AddedLines: 1, RemovedLines: 1 }, "Preview shows one line without a commit.");
+        var applied = await session.ApplyPatch(patch, false, token).Completion;
+        Assert(applied.Outcome == CallOutcome.Completed && applied.Value?.Diff == preview.Value!.Diff
+            && applied.Patch is { VerifiedState: PatchCommitState.Committed, RecordVerified: true, CleanupIncomplete: false },
+            "Unchanged input produced the reviewed diff and a verified commit.");
+        var test = await session.Bash("""
+            set -e
+            mkdir -p build
+            tail -n 1 target.txt > build/result
+            cat build/result
+            """, token: token).Completion;
+        Assert(test.Value == new BashResult(0, first ? "first\n" : "second\n", "", false, false),
+            "The test command sees only the selected worktree's edit.");
+        var receipt = applied.Patch!;
+        Assert(applied.Value!.Commit is { State: "Committed" } commit && commit.RunId == receipt.RunId
+            && commit.ChangeId == receipt.ChangeId, "The commit and execution result identify the same record.");
+        return receipt;
+    }
 
     internal static async Task<string> ReadAssertionAsync(ExecutionSession session, CancellationToken token)
     {

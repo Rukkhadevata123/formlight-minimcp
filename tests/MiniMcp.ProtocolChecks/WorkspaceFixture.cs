@@ -18,8 +18,10 @@ internal sealed class WorkspaceFixture(DirectoryInfo fixture) : IDisposable
     internal async Task<WorkspaceCatalog> CreateCatalogAsync(CancellationToken token)
     {
         await GitAsync(MainRoot, token, "init", "-q", "-b", "main");
+        await File.WriteAllTextAsync(Path.Combine(MainRoot, "target.txt"), "header\nbase\n", token);
+        await GitAsync(MainRoot, token, "add", "target.txt");
         await GitAsync(MainRoot, token, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
-            "commit", "-q", "--allow-empty", "-m", "fixture");
+            "commit", "-q", "-m", "fixture");
         await GitAsync(MainRoot, token, "worktree", "add", "-q", "-b", "task-a", FirstRoot);
         await GitAsync(MainRoot, token, "worktree", "add", "-q", "-b", "task-b", SecondRoot);
         await File.WriteAllTextAsync(Path.Combine(FirstRoot, "README.md"), "title\n甲\r\nend", token);

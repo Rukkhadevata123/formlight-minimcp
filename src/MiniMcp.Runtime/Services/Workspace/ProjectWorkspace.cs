@@ -18,6 +18,7 @@ internal sealed partial class ProjectWorkspace(string root, string settingsFile)
     private const int MaxOutputCharacters = 16_000;
     internal static readonly UTF8Encoding Utf8 = new(false, true);
     internal string Root => root;
+    internal RecoveryFileIdentity Identity { get; } = RecoveryFileSystem.DirectoryIdentity(root);
     internal SemaphoreSlim Mutations { get; } = new(1, 1);
     private static readonly HashSet<string> PrivateNames =
     [
@@ -71,10 +72,42 @@ internal sealed partial class ProjectWorkspace(string root, string settingsFile)
         return Directory.Exists(full) ? full : throw new WorkspaceException("workdir must name an existing project directory.");
     }
 
-    internal void VerifyIdentity(RecoveryFileIdentity expected)
+    internal void VerifyIdentity()
     {
-        if (RecoveryFileSystem.DirectoryIdentity(ResolveDirectory(".")) != expected)
+        if (RecoveryFileSystem.DirectoryIdentity(ResolveDirectory(".")) != Identity)
             throw new WorkspaceConflictException("The registered workspace directory has been replaced.");
+    }
+
+    internal async Task<WorkspaceRevision> CaptureRevisionAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        VerifyIdentity();
+        var head = await GitWorktree.HeadAsync(root, token);
+        VerifyIdentity();
+        token.ThrowIfCancellationRequested();
+        return new WorkspaceRevision(Identity, head);
+    }
+
+    internal async ValueTask<SemaphoreSlimExtensions.Lease> EnterMutationAsync(WorkspaceRevision? target,
+        CancellationToken token, CallProgress? progress = null)
+    {
+        progress?.Phase = CallPhase.Queued;
+        var lease = await Mutations.EnterAsync(token);
+        try
+        {
+            progress?.Phase = CallPhase.Checking;
+            token.ThrowIfCancellationRequested();
+            if (target is null)
+                VerifyIdentity();
+            else
+                await target.VerifyAsync(this, token);
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
     }
 
     private static string ResolveProjectPath(string root, string path)

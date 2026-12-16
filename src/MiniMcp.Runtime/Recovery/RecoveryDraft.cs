@@ -1,4 +1,5 @@
 using MiniMcp.Services.Patching;
+using MiniMcp.Services.Workspace;
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 
@@ -14,10 +15,10 @@ internal sealed record RecoveryPathState(string Path, RecoveryFileImage? Before,
 internal sealed record RecoveryOperation(string Action, string Path, string? MoveTo);
 internal sealed record RecoveryBackup(string FileName, ImmutableArray<byte> Bytes);
 
-internal sealed record RecoveryManifest(Guid ChangeId, Guid RunId, string ProjectRoot, DateTimeOffset CreatedAtUtc,
+internal sealed record RecoveryManifest(Guid ChangeId, Guid RunId, string ProjectRoot, WorkspaceRevision Workspace, DateTimeOffset CreatedAtUtc,
     ImmutableArray<RecoveryOperation> Operations, ImmutableArray<RecoveryPathState> Paths)
 {
-    [JsonRequired] public int SchemaVersion { get; init; } = 1;
+    [JsonRequired] public int SchemaVersion { get; init; } = 2;
     [JsonRequired] public RecoveryRecordState State { get; init; } = RecoveryRecordState.Prepared;
 }
 

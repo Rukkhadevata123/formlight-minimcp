@@ -4,9 +4,10 @@ using System.Collections.Immutable;
 namespace MiniMcp.Services.Patching;
 
 // A content snapshot, not an approval. Commit must validate it again under the workspace mutation lock.
-internal sealed class PatchPlan(PatchService owner, ImmutableArray<PlannedPatchChange> changes)
+internal sealed class PatchPlan(PatchService owner, ImmutableArray<PlannedPatchChange> changes, WorkspaceRevision target)
 {
     internal PatchService Owner { get; } = owner;
+    internal WorkspaceRevision Target { get; } = target;
     // The creation policy is captured with the plan; Unix creation still applies the process umask.
     public UnixFileMode? NewFileCreateMode { get; } = OperatingSystem.IsWindows() ? null : UnixFileMode.UserRead | UnixFileMode.UserWrite;
     public ImmutableArray<PlannedPatchChange> Changes { get; } = changes;

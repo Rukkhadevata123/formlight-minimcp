@@ -1,20 +1,26 @@
 using System.ComponentModel;
+using System.Text.Json;
+using MiniMcp.Recovery;
+using MiniMcp.Services.Patching;
 using MiniMcp.Services.Processes;
 
 namespace MiniMcp.Services.Workspace;
 
-internal enum SessionAccess { ReadOnly, Bash }
+[Flags]
+internal enum SessionAccess { ReadOnly = 0, Bash = 1, Patch = 2 }
 internal enum CallPhase { Checking, Queued, Starting, Running, CleaningUp, Finished }
-internal enum CallOutcome { Completed, Rejected, Conflict, Cancelled, TimedOut, StartFailed, Failed, Uncertain }
+internal enum CallOutcome { Completed, Rejected, Conflict, Cancelled, TimedOut, StartFailed, Failed, PartialFailure, Uncertain }
 internal enum ProcessCleanup { NotStarted, Unconfirmed, Complete }
 internal readonly record struct CallKey(Guid RunId, Guid CallId);
-internal sealed record ExecutionResult<T>(CallOutcome Outcome, T? Value, ProcessCleanup Cleanup, string? Error = null);
+internal sealed record ExecutionResult<T>(CallOutcome Outcome, T? Value, ProcessCleanup Cleanup, string? Error = null,
+    PatchReceipt? Patch = null);
 
 internal sealed class CallProgress(CallKey key)
 {
     internal CallKey Key { get; } = key;
     internal volatile CallPhase Phase = CallPhase.Checking;
     internal ProcessCleanup Cleanup { get; set; }
+    internal PatchReceipt? Patch { get; set; }
 }
 
 internal sealed class ExecutionCall<T>(CallProgress progress, Task<ExecutionResult<T>> completion)
@@ -29,17 +35,37 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
 {
     private readonly WorkspaceCatalog _catalog;
     private readonly WorkspaceSessions _sessions;
-    private readonly Dictionary<ProjectWorkspace, BashRunner> _runners;
+    private sealed record Services(BashRunner Bash, PatchService Patches, LocalRecoverySession Recovery);
+    private readonly Dictionary<ProjectWorkspace, Services> _services;
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly Lazy<Task> _shutdown;
 
     internal Guid RunId { get; } = Guid.CreateVersion7();
     internal BashActivity Activity { get; } = new();
+    internal event Action<CallKey, CallOutcome>? Completed;
 
-    internal ExecutionRuntime(WorkspaceCatalog catalog, string bashPath, int capacity, TimeSpan idleTimeout)
+    internal ExecutionRuntime(WorkspaceCatalog catalog, string bashPath, int capacity, TimeSpan idleTimeout,
+        Func<PatchCommitStage, int, Task>? patchCheckpoint = null,
+        Func<RecoveryManifestReplacementStage, string, Task>? replacementCheckpoint = null)
     {
         _catalog = catalog;
         _sessions = new WorkspaceSessions(catalog, capacity, idleTimeout);
-        _runners = catalog.Workspaces.ToDictionary(workspace => workspace,
-            workspace => new BashRunner(workspace, bashPath, Activity, CancellationToken.None));
+        _shutdown = new Lazy<Task>(StopAsync);
+        _services = [];
+        foreach (var (workspace, location) in catalog.Workspaces)
+        {
+            var store = new RecoveryStore(RunId, location, replacementCheckpoint: replacementCheckpoint);
+            var patches = new PatchService(workspace, store, _stopping.Token, patchCheckpoint);
+            var recovery = new LocalRecoverySession(workspace, patches, store, _stopping.Token);
+            _services.Add(workspace, new Services(new BashRunner(workspace, bashPath, Activity, _stopping.Token), patches, recovery));
+        }
+    }
+
+    // Only the local host receives a recovery coordinator. Sessions cannot approve an inverse patch.
+    internal LocalRecoverySession Recovery(ProjectId project, WorkspaceId workspace)
+    {
+        ObjectDisposedException.ThrowIf(_stopping.IsCancellationRequested, this);
+        return _services[_catalog.Resolve(project, workspace)].Recovery;
     }
 
     internal async Task<ExecutionSession> OpenAsync(ProjectId project, WorkspaceId workspace, SessionCaller caller,
@@ -47,9 +73,10 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
     {
         token.ThrowIfCancellationRequested();
         caller.Validate();
-        var target = access == SessionAccess.Bash ? await _catalog.CaptureAsync(project, workspace, token) : null;
+        var grant = access == SessionAccess.ReadOnly ? null
+            : new SessionGrant(access, await _catalog.Resolve(project, workspace).CaptureRevisionAsync(token));
         token.ThrowIfCancellationRequested();
-        return new ExecutionSession(this, _sessions.Open(project, workspace, caller, target), caller);
+        return new ExecutionSession(this, _sessions.Open(project, workspace, caller, grant), caller);
     }
 
     internal sealed class ExecutionSession(ExecutionRuntime runtime, SessionHandle handle, SessionCaller caller)
@@ -66,9 +93,16 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
         internal ExecutionCall<BashResult> Bash(string command, string workdir = ".", int timeoutSeconds = 30,
             CancellationToken token = default)
         {
-            return runtime.Start(progress => runtime._sessions.RunCommandAsync(handle, caller, progress.Key,
-                (workspace, target, cancellation) => runtime._runners[workspace].RunAsync(command, workdir, timeoutSeconds,
-                    cancellation, new BashExecution(target, progress)), token));
+            return runtime.Start(progress => runtime._sessions.RunMutationAsync(handle, caller, SessionAccess.Bash, progress,
+                (workspace, execution, cancellation) => runtime._services[workspace].Bash.RunAsync(command, workdir,
+                    timeoutSeconds, cancellation, execution), token));
+        }
+
+        internal ExecutionCall<PatchApplyResult> ApplyPatch(string patch, bool dryRun, CancellationToken token = default)
+        {
+            return runtime.Start(progress => runtime._sessions.RunMutationAsync(handle, caller, SessionAccess.Patch, progress,
+                (workspace, execution, cancellation) => runtime._services[workspace].Patches.ApplyAsync(patch,
+                    dryRun, cancellation, execution), token));
         }
 
         internal Task CloseAsync()
@@ -84,7 +118,18 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        return _sessions.DisposeAsync();
+        return new ValueTask(_shutdown.Value);
+    }
+
+    private async Task StopAsync()
+    {
+        await Task.WhenAll(_sessions.DisposeAsync().AsTask(), _stopping.CancelAsync());
+        // A local restore can be finishing installation after all work sessions have drained.
+        foreach (var workspace in _services.Keys)
+        {
+            using var lease = await workspace.Mutations.EnterAsync();
+        }
+        _stopping.Dispose();
     }
 
     private ExecutionCall<T> Start<T>(Func<CallProgress, Task<T>> execute)
@@ -93,25 +138,63 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
         return new ExecutionCall<T>(progress, ExecuteAsync(progress, execute));
     }
 
-    private static async Task<ExecutionResult<T>> ExecuteAsync<T>(CallProgress progress, Func<CallProgress, Task<T>> execute)
+    private async Task<ExecutionResult<T>> ExecuteAsync<T>(CallProgress progress, Func<CallProgress, Task<T>> execute)
+    {
+        ExecutionResult<T> result;
+        try
+        {
+            result = await RunAsync(progress, execute);
+        }
+        finally
+        {
+            progress.Phase = CallPhase.Finished;
+        }
+        try
+        {
+            Completed?.Invoke(progress.Key, result.Outcome);
+        }
+        catch (Exception)
+        {
+            // A diagnostic subscriber must never turn a committed patch into an apparent failure.
+        }
+        return result;
+    }
+
+    private static async Task<ExecutionResult<T>> RunAsync<T>(CallProgress progress, Func<CallProgress, Task<T>> execute)
     {
         try
         {
             var value = await execute(progress);
             var outcome = value is BashResult { TimedOut: true } ? CallOutcome.TimedOut : CallOutcome.Completed;
-            return new(outcome, value, progress.Cleanup);
+            return new(outcome, value, progress.Cleanup, Patch: progress.Patch);
+        }
+        catch (RecordedPatchExecutionException error)
+        {
+            var facts = error.Commit.Outcome;
+            var outcome = facts.VerifiedState == PatchCommitState.Incomplete ? CallOutcome.PartialFailure
+                : facts.Installation.Failure switch
+                {
+                    OperationCanceledException => CallOutcome.Cancelled,
+                    WorkspaceConflictException => CallOutcome.Conflict,
+                    _ => CallOutcome.Failed
+                };
+            return new(outcome, default, progress.Cleanup, error.Message, progress.Patch);
+        }
+        catch (RecoveryFinalizationException error)
+        {
+            return new(CallOutcome.Uncertain, default, progress.Cleanup, error.Message, progress.Patch);
         }
         catch (OperationCanceledException)
         {
-            return new(CallOutcome.Cancelled, default, progress.Cleanup);
+            return new(CallOutcome.Cancelled, default, progress.Cleanup, Patch: progress.Patch);
         }
         catch (WorkspaceException error)
         {
             var outcome = error is WorkspaceConflictException ? CallOutcome.Conflict : CallOutcome.Rejected;
-            return new(outcome, default, progress.Cleanup, error.Message);
+            return new(outcome, default, progress.Cleanup, error.Message, progress.Patch);
         }
         catch (Exception error) when (error is IOException or Win32Exception or UnauthorizedAccessException
-            or TimeoutException or ArgumentException)
+            or TimeoutException or ArgumentException or JsonException or InvalidDataException)
         {
             var outcome = progress.Phase switch
             {
@@ -119,11 +202,7 @@ internal sealed class ExecutionRuntime : IAsyncDisposable
                 _ when progress.Cleanup != ProcessCleanup.NotStarted => CallOutcome.Uncertain,
                 _ => CallOutcome.Failed
             };
-            return new(outcome, default, progress.Cleanup, "Could not complete the workspace operation.");
-        }
-        finally
-        {
-            progress.Phase = CallPhase.Finished;
+            return new(outcome, default, progress.Cleanup, "Could not complete the workspace operation.", progress.Patch);
         }
     }
 }

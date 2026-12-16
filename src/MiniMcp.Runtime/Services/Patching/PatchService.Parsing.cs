@@ -128,7 +128,7 @@ internal sealed partial class PatchService
             var index = lines.Count - expected.Length;
             return index >= start && lines.Skip(index).Select(line => line.Text).SequenceEqual(expected)
                 ? index
-                : throw new WorkspaceException("Patch context did not match exactly at the end of the file.");
+                : throw new WorkspaceConflictException("Patch context did not match exactly at the end of the file.");
         }
         // Prefix matching keeps repeated lines linear in the file/context size.
         var prefix = new int[expected.Length];
@@ -150,11 +150,11 @@ internal sealed partial class PatchService
             if (length != expected.Length)
                 continue;
             if (match >= 0)
-                throw new WorkspaceException("Patch context is ambiguous; include more context or an exact @@ anchor.");
+                throw new WorkspaceConflictException("Patch context is ambiguous; include more context or an exact @@ anchor.");
             match = i - expected.Length + 1;
             length = prefix[length - 1];
         }
-        return match < 0 ? throw new WorkspaceException("Patch context did not match exactly; read the file again.") : match;
+        return match < 0 ? throw new WorkspaceConflictException("Patch context did not match exactly; read the file again.") : match;
     }
 
 }

@@ -20,13 +20,10 @@ internal sealed partial class RecoveryStore
 
     internal RecoveryStore(Guid runId, RuntimeConfiguration configuration, Func<RecoveryPreparationStage, RecoveryDraft, Task>? checkpoint = null,
         Func<RecoveryManifestReplacementStage, string, Task>? replacementCheckpoint = null)
-        : this(runId, configuration.Workspace)
-    {
-        _checkpoint = checkpoint;
-        _replacementCheckpoint = replacementCheckpoint;
-    }
+        : this(runId, configuration.Workspace, checkpoint, replacementCheckpoint) { }
 
-    internal RecoveryStore(Guid runId, WorkspaceLocation configuration)
+    internal RecoveryStore(Guid runId, WorkspaceLocation configuration, Func<RecoveryPreparationStage, RecoveryDraft, Task>? checkpoint = null,
+        Func<RecoveryManifestReplacementStage, string, Task>? replacementCheckpoint = null)
     {
         if (runId == Guid.Empty)
             throw new ArgumentException("A run ID is required.", nameof(runId));
@@ -34,6 +31,8 @@ internal sealed partial class RecoveryStore
         RunId = runId;
         _configuration = configuration;
         _guard = new(configuration);
+        _checkpoint = checkpoint;
+        _replacementCheckpoint = replacementCheckpoint;
     }
 
     public async Task<PreparedRecord> PrepareAsync(PatchPlan plan, CancellationToken cancellationToken = default)

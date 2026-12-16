@@ -45,7 +45,7 @@ internal static class RecoveryDraftBuilder
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        var manifest = new RecoveryManifest(Guid.NewGuid(), runId, plan.Owner.ProjectRoot, DateTimeOffset.UtcNow,
+        var manifest = new RecoveryManifest(Guid.NewGuid(), runId, plan.Owner.ProjectRoot, plan.Target, DateTimeOffset.UtcNow,
             operations.MoveToImmutable(), paths.ToImmutable());
         return new(plan, manifest, backups.ToImmutable());
     }

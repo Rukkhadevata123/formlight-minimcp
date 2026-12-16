@@ -9,36 +9,37 @@ internal readonly record struct WorkspaceId(string Value);
 internal sealed record ProjectDefinition(ProjectId Id, ImmutableArray<WorkspaceDefinition> Workspaces);
 internal sealed record WorkspaceDefinition(WorkspaceId Id, string Root);
 
-// Captured when the host grants command access. Recheck under the mutation lock after any wait.
+internal sealed record WorkspaceExecution(WorkspaceRevision Target, CallProgress Progress);
+
+// Captured when the host grants write access. Recheck under the mutation lock after any wait.
 internal sealed record WorkspaceRevision(RecoveryFileIdentity Identity, string? Head)
 {
     internal async Task VerifyAsync(ProjectWorkspace workspace, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
-        workspace.VerifyIdentity(Identity);
-        if (await GitWorktree.HeadAsync(workspace.Root, token) != Head)
+        if (workspace.Identity != Identity)
+            throw new WorkspaceConflictException("This record belongs to another workspace directory.");
+        var current = await workspace.CaptureRevisionAsync(token);
+        if (current.Head != Head)
             throw new WorkspaceConflictException("The Git worktree HEAD changed. Open a new session.");
-        workspace.VerifyIdentity(Identity);
-        token.ThrowIfCancellationRequested();
     }
 }
 
 // One validated snapshot per run. Sessions targeting the same directory share its workspace.
 internal sealed class WorkspaceCatalog
 {
-    private sealed record Registration(ProjectWorkspace Workspace, RecoveryFileIdentity Identity);
-    private readonly Dictionary<(ProjectId, WorkspaceId), Registration> _workspaces = [];
+    private readonly Dictionary<(ProjectId, WorkspaceId), ProjectWorkspace> _workspaces = [];
 
-    private WorkspaceCatalog() { }
+    private readonly string _settingsFile;
+    private readonly string _recoveryDirectory;
 
-    internal IEnumerable<ProjectWorkspace> Workspaces => _workspaces.Values.Select(entry => entry.Workspace);
-
-    internal async Task<WorkspaceRevision> CaptureAsync(ProjectId project, WorkspaceId workspace, CancellationToken token)
+    private WorkspaceCatalog(string settingsFile, string recoveryDirectory)
     {
-        var target = Resolve(project, workspace);
-        var head = await GitWorktree.HeadAsync(target.Root, token);
-        return new WorkspaceRevision(_workspaces[(project, workspace)].Identity, head);
+        _settingsFile = settingsFile;
+        _recoveryDirectory = recoveryDirectory;
     }
+
+    internal IEnumerable<(ProjectWorkspace Workspace, WorkspaceLocation Location)> Workspaces =>
+        _workspaces.Values.Select(workspace => (workspace, new WorkspaceLocation(_settingsFile, workspace.Root, _recoveryDirectory)));
 
     internal ProjectWorkspace Resolve(ProjectId project, WorkspaceId workspace)
     {
@@ -46,8 +47,8 @@ internal sealed class WorkspaceCatalog
             throw new WorkspaceException("Unknown project or workspace.");
 
         // A worktree can be moved and its old path reused during the same run.
-        target.Workspace.VerifyIdentity(target.Identity);
-        return target.Workspace;
+        target.VerifyIdentity();
+        return target;
     }
 
     internal static async Task<WorkspaceCatalog> CreateAsync(IEnumerable<ProjectDefinition> projects,
@@ -60,7 +61,7 @@ internal sealed class WorkspaceCatalog
         if (tunnelTokenFile is not null)
             tunnelTokenFile = AbsolutePath(tunnelTokenFile);
 
-        var catalog = new WorkspaceCatalog();
+        var catalog = new WorkspaceCatalog(settingsFile, recoveryDirectory);
         var ids = new HashSet<ProjectId>();
         foreach (var project in projects)
         {
@@ -82,8 +83,8 @@ internal sealed class WorkspaceCatalog
                 {
                     throw new WorkspaceException("Keep settings, credentials and recovery storage outside all workspaces.");
                 }
-                var identity = RecoveryFileSystem.DirectoryIdentity(root);
-                if (catalog._workspaces.Values.Any(other => identity == other.Identity || Overlaps(root, other.Workspace.Root)))
+                var workspace = new ProjectWorkspace(root, settingsFile);
+                if (catalog._workspaces.Values.Any(other => workspace.Identity == other.Identity || Overlaps(root, other.Root)))
                     throw new WorkspaceException("Workspace roots must be distinct and must not contain one another.");
 
                 if (project.Workspaces.Length > 1 && Path.Exists(Path.Combine(root, ".git")))
@@ -93,7 +94,7 @@ internal sealed class WorkspaceCatalog
                         throw new WorkspaceException("Worktrees of a project must belong to the same repository.");
                     repository = common;
                 }
-                catalog._workspaces.Add(key, new Registration(new ProjectWorkspace(root, settingsFile), identity));
+                catalog._workspaces.Add(key, workspace);
             }
         }
         return ids.Count > 0 ? catalog : throw new WorkspaceException("At least one project is required.");

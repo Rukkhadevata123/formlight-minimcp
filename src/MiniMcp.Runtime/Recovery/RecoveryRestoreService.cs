@@ -66,7 +66,7 @@ internal sealed class RecoveryRestoreService
         if (!inspection.Preview.Blockers.IsEmpty || inspection.Preview.Diff is null)
             return new(inspection.Preview, null);
 
-        var plan = CreatePatchPlan(inspection.Changes);
+        var plan = CreatePatchPlan(inspection.Changes, inspection.Record.Manifest.Workspace);
         var executable = await Task.Run(() => PatchDiffBuilder.Create(plan, cancellationToken), cancellationToken).ConfigureAwait(false);
         if (executable.Diff != inspection.Preview.Diff || executable.Statistics != inspection.Preview.Statistics)
             throw new InvalidOperationException("The restore plan does not reproduce the complete reviewed diff.");
@@ -80,7 +80,7 @@ internal sealed class RecoveryRestoreService
         ArgumentNullException.ThrowIfNull(preparation);
         preparation.Validate(this);
 
-        using var lease = await _workspace.Mutations.EnterAsync(cancellationToken);
+        using var lease = await _workspace.EnterMutationAsync(preparation.Plan.Target, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         preparation.Start(this);
 
@@ -89,12 +89,12 @@ internal sealed class RecoveryRestoreService
         return new(preparation.Source.Manifest.ChangeId, commit);
     }
 
-    private PatchPlan CreatePatchPlan(ImmutableArray<PatchDiffChange> changes)
+    private PatchPlan CreatePatchPlan(ImmutableArray<PatchDiffChange> changes, WorkspaceRevision target)
     {
         var planned = changes.Select(change => new PlannedPatchChange(
             _workspace.ResolveFile(change.Summary.Path), _workspace.ResolveFile(change.Summary.MoveTo ?? change.Summary.Path),
             change.Before, change.After, change.Summary, change.AfterMode)).ToImmutableArray();
-        return new PatchPlan(_patches, planned);
+        return new PatchPlan(_patches, planned, target);
     }
 
 }

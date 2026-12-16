@@ -10,15 +10,13 @@ namespace MiniMcp.Services.Processes;
 internal sealed record BashResult([property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? ExitCode,
     string Stdout, string Stderr, bool TimedOut, bool OutputTruncated);
 
-internal sealed record BashExecution(WorkspaceRevision Target, CallProgress Progress);
-
 internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, BashActivity activity, CancellationToken stopping)
 {
     private const int OutputLimit = 16_000;
     private static readonly UTF8Encoding Utf8 = new(false);
 
     internal async Task<BashResult> RunAsync(string command, string workdir, int timeoutSeconds,
-        CancellationToken cancellationToken, BashExecution? execution = null)
+        CancellationToken cancellationToken, WorkspaceExecution? execution = null)
     {
         if (string.IsNullOrWhiteSpace(command) || command.Contains('\0') || Utf8.GetByteCount(command) > 65536)
             throw new WorkspaceException("command must contain 1..65536 UTF-8 bytes and no NUL characters.");
@@ -28,7 +26,7 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
         using var call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping);
         var progress = execution?.Progress;
         var invocation = new BashInvocation(progress?.Key.CallId ?? Guid.NewGuid(), workdir, command, false, Stopwatch.GetTimestamp());
-        var ownsWorkspace = false;
+        SemaphoreSlimExtensions.Lease? lease = null;
         var startedAt = invocation.Since;
         var executed = false;
         BashResult? result = null;
@@ -36,13 +34,8 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
         var failed = false;
         try
         {
-            progress?.Phase = CallPhase.Queued;
             activity.Update(invocation);
-            await workspace.Mutations.WaitAsync(call.Token);
-            ownsWorkspace = true;
-            progress?.Phase = CallPhase.Checking;
-            if (execution is not null)
-                await execution.Target.VerifyAsync(workspace, call.Token);
+            lease = await workspace.EnterMutationAsync(execution?.Target, call.Token, progress);
             var start = ProcessGroup.CreateShell(bashPath, workspace.ResolveDirectory(workdir),
                 """IFS= read -r -d '' script || exit 125; exec "$BASH" --noprofile --norc -c "$script" </dev/null""");
             startedAt = Stopwatch.GetTimestamp();
@@ -77,8 +70,7 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
             {
                 activity.Remove(invocation.Id);
             }
-            if (ownsWorkspace)
-                workspace.Mutations.Release();
+            lease?.Dispose();
         }
     }
 

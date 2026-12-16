@@ -33,16 +33,20 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
         public bool Installed { get; set; }
     }
 
-    internal async Task<PatchApplyResult> ApplyAsync(string patch, bool dryRun, CancellationToken token)
+    internal async Task<PatchApplyResult> ApplyAsync(string patch, bool dryRun, CancellationToken token,
+        WorkspaceExecution? execution = null)
     {
         using var call = CancellationTokenSource.CreateLinkedTokenSource(token, stopping);
-        using var lease = await workspace.Mutations.EnterAsync(call.Token);
-        var plan = await PrepareAsync(patch, call.Token);
+        var progress = execution?.Progress;
+        var target = execution?.Target ?? await workspace.CaptureRevisionAsync(call.Token);
+        using var lease = await workspace.EnterMutationAsync(target, call.Token, progress);
+        progress?.Phase = CallPhase.Running;
+        var plan = await PrepareAsync(patch, target, call.Token);
         var preview = PatchDiffBuilder.Create(plan, call.Token);
         PatchCommitSummary? summary = null;
         if (!dryRun)
         {
-            var committed = await CommitRecordedUnderLockAsync(plan, null, call.Token);
+            var committed = await CommitRecordedUnderLockAsync(plan, null, call.Token, progress);
             if (committed.Outcome.VerifiedState != PatchCommitState.Committed)
                 throw new RecordedPatchExecutionException(committed);
             var manifest = committed.Record.Manifest;
@@ -51,7 +55,7 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
         return new(dryRun, preview.Diff, preview.Files, preview.Statistics, summary);
     }
 
-    private async Task<PatchPlan> PrepareAsync(string patch, CancellationToken token)
+    private async Task<PatchPlan> PrepareAsync(string patch, WorkspaceRevision target, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         workspace.ResolveDirectory(".");
@@ -63,7 +67,7 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
             changes.Add(await PrepareChangeAsync(operation, paths, token));
         }
         ValidatePathHierarchy(paths);
-        return new PatchPlan(this, changes.ToImmutable());
+        return new PatchPlan(this, changes.ToImmutable(), target);
     }
 
     private async Task<PlannedPatchChange> PrepareChangeAsync(Operation operation, HashSet<string> paths, CancellationToken cancellationToken)
@@ -75,7 +79,7 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
         if (Directory.Exists(source) || Directory.Exists(destination))
             throw new WorkspaceException("Patch operations require file paths, not directories.");
         if ((operation.Action == "add" || operation.MoveTo is not null) && File.Exists(destination))
-            throw new WorkspaceException("An add/move destination already exists.");
+            throw new WorkspaceConflictException("An add/move destination already exists.");
 
         var before = operation.Action == "add"
             ? null : await workspace.SnapshotRegularAsync(source, cancellationToken).ConfigureAwait(false);
@@ -158,11 +162,11 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
             if (current.Identity != change.Before.Identity || current.Mode != change.Before.Mode ||
                 !current.Bytes.AsSpan().SequenceEqual(change.Before.Bytes.AsSpan()))
             {
-                throw new WorkspaceException("A file changed since the patch was prepared; prepare a new plan.");
+                throw new WorkspaceConflictException("A file changed since the patch was prepared; prepare a new plan.");
             }
         }
         if ((change.Before is null || change.Source != change.Destination) && File.Exists(change.Destination))
-            throw new WorkspaceException("A patch destination appeared since the patch was prepared.");
+            throw new WorkspaceConflictException("A patch destination appeared since the patch was prepared.");
     }
 
     private async Task<PatchInstallation> CommitCoreAsync(PatchPlan plan, CancellationToken cancellationToken,
@@ -178,7 +182,7 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
         try
         {
             await StageAndValidateAsync(plan, changes, directories, validateSourceRecord, cancellationToken).ConfigureAwait(false);
-            await InstallAllAsync(plan, changes, validateSourceRecord).ConfigureAwait(false);
+            await InstallAllAsync(plan, changes, validateSourceRecord, cancellationToken).ConfigureAwait(false);
             committed = true;
         }
         catch (Exception error)
@@ -210,17 +214,22 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
     }
 
     // Once installation starts, finish or roll back instead of leaving half a patch on cancellation.
-    private async Task InstallAllAsync(PatchPlan plan, List<Change> changes, Func<CancellationToken, Task>? validateSourceRecord)
+    private async Task InstallAllAsync(PatchPlan plan, List<Change> changes, Func<CancellationToken, Task>? validateSourceRecord,
+        CancellationToken cancellationToken)
     {
         for (var i = 0; i < changes.Count; i++)
         {
             await Checkpoint(PatchCommitStage.BeforeInstall, i).ConfigureAwait(false);
+            var token = i == 0 ? cancellationToken : CancellationToken.None;
+            if (i == 0)
+                await plan.Target.VerifyAsync(workspace, token);
             if (validateSourceRecord is not null)
-                await validateSourceRecord(CancellationToken.None).ConfigureAwait(false);
+                await validateSourceRecord(token).ConfigureAwait(false);
 
             // Earlier operations may already be installed, so recheck this untouched operation
             // rather than the full original plan. Late cancellation must not split the batch.
-            await ValidateChangeAsync(plan.Changes[i], CancellationToken.None).ConfigureAwait(false);
+            await ValidateChangeAsync(plan.Changes[i], token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             Install(changes[i]);
             await Checkpoint(PatchCommitStage.Installed, i).ConfigureAwait(false);
         }
