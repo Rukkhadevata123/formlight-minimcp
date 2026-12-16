@@ -16,7 +16,7 @@ internal sealed class RecoveryPreviewService
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(store);
-        if (!string.Equals(workspace.Root, store.ProjectRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        if (!ProjectWorkspace.SamePath(workspace.Root, store.ProjectRoot))
             throw new ArgumentException("Recovery preview storage and workspace must refer to the same project.", nameof(store));
         _workspace = workspace;
         _store = store;

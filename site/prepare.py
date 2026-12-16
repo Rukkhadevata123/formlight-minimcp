@@ -10,21 +10,21 @@ from pathlib import Path
 DOCUMENT_METADATA = {
     "README.md": {
         "title": "快速开始",
-        "description": "准备本机凭据并启动服务，连接第一个 MCP 客户端。",
+        "description": "准备本机凭据，连接 MCP，用两个对话分别处理两个项目。",
         "category": ["入门"],
         "tags": ["快速开始", "Blazor WebUI", "CLI"],
         "share_image": "docs/images/overview.png",
     },
     "docs/usage.md": {
         "title": "使用指南",
-        "description": "从命令行或控制台管理服务，查看工具参数和调用记录。",
+        "description": "打开会话，查看排队状态、取消调用，从日志追到补丁记录。",
         "category": ["核心指南"],
         "tags": ["Blazor WebUI", "CLI", "MCP 工具", "补丁恢复"],
         "share_image": "docs/images/overview.png",
     },
     "docs/configuration.md": {
         "title": "配置说明",
-        "description": "登记多项目和 Git worktree，查看 settings.json 字段与 v2 改写示例。",
+        "description": "下载双项目配置，登记已有 Git worktree，核对路径和分支。",
         "category": ["核心指南"],
         "tags": ["配置", "v3 Schema", "local-mcp-token"],
         "share_image": "docs/images/settings.png",

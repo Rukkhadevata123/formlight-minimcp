@@ -100,7 +100,7 @@ internal static class McpWorkspaceChecks
 
     private static async Task<McpClient> ConnectAsync(McpRuntime runtime, Action<HttpClient> authenticate, CancellationToken token)
     {
-        var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
+        var http = CreateLoopbackClient();
         authenticate(http);
         return await McpSession.ConnectAsync(new Uri(runtime.Address, "/mcp"), http, token, ownsHttpClient: true);
     }

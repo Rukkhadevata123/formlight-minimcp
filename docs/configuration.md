@@ -21,7 +21,7 @@ MiniMcp 使用一份 v3 JSON 文件 `settings.json` 保存项目和工作区清�
 
 ## v3 配置结构与字段
 
-本机模式示例见 [examples/settings.local.json](../examples/settings.local.json)，Cloudflare 远程接入示例见 [examples/settings.cloudflare.json](../examples/settings.cloudflare.json)。
+可下载[本机单项目配置](../examples/settings.local.json)、[本机双项目配置](../examples/settings.multi.json)或 [Cloudflare 远程配置](../examples/settings.cloudflare.json)。双项目示例与管理页截图使用相同的 `notes/main` 和 `handbook/main`，各自指向已有目录。将两个 `root` 改为本机路径，按[使用指南](usage.md)检查每个会话的目标。
 
 ```json
 {

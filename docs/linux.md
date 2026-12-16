@@ -24,6 +24,8 @@ test -x /usr/bin/setsid && echo "setsid OK"
 
 .NET 安装步骤请以 [Microsoft Linux 安装文档](https://learn.microsoft.com/en-us/dotnet/core/install/linux)为准。
 
+如果用脚本将 .NET 装在 `$HOME/.dotnet`，终端能运行 `dotnet`，解压包里的可执行文件却提示找不到运行时，请在启动它的环境中设置 `export DOTNET_ROOT="$HOME/.dotnet"`。使用 systemd 用户服务时，把 `Environment=DOTNET_ROOT=%h/.dotnet` 加入下方的 `[Service]` 段。安装到其他位置时换成实际目录。
+
 ## 2. 首次配置与运行
 
 ### 方式 A：使用 GitHub Release 发布包（推荐）

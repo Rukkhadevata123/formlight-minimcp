@@ -95,7 +95,7 @@ public sealed class WorkspaceCatalog
         token.ThrowIfCancellationRequested();
         settingsFile = AbsolutePath(settingsFile);
         recoveryDirectory = AbsolutePath(recoveryDirectory);
-        var credential = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
+        var credential = LocalCredential.PathFor(settingsFile);
         if (tunnelTokenFile is not null)
             tunnelTokenFile = AbsolutePath(tunnelTokenFile);
 

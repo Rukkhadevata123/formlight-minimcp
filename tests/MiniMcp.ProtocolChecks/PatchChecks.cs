@@ -61,7 +61,7 @@ internal static class PatchChecks
         Assert(!File.Exists(added) && File.Exists(empty) && File.Exists(rename), "Dry run preserves project entries.");
         Assert((await session.ListAsync(token)).IsEmpty && !Directory.Exists(configuration.RecoveryDirectory), "Preview does not create history.");
 
-        await CheckQueuedCancellationAsync(client, root, token);
+        await CheckQueuedCancellationAsync(client, runtime, root, token);
         var applied = McpSession.Data(await CallAsync(Batch));
         Assert(!File.Exists(Path.Combine(root, "queued.txt")) && (await session.ListAsync(token)).Length == 1,
             "Cancelling a patch queued behind Bash created neither a file nor a record.");
@@ -140,7 +140,7 @@ internal static class PatchChecks
         }
     }
 
-    private static async Task CheckQueuedCancellationAsync(McpSession client, string root, CancellationToken token)
+    private static async Task CheckQueuedCancellationAsync(McpSession client, McpRuntime runtime, string root, CancellationToken token)
     {
         var active = client.CallAsync("bash", new Dictionary<string, object?>
         {
@@ -155,7 +155,12 @@ internal static class PatchChecks
             {
                 ["patch"] = "*** Begin Patch\n*** Add File: queued.txt\n+queued\n*** End Patch"
             }, cancelled.Token);
-            await Task.Delay(100, token);
+            // A pending HTTP request may still be in transit. Wait until it reaches the workspace lock.
+            while (!queued.IsCompleted && !runtime.InspectSessions().Single().Calls
+                .Any(call => call is { Tool: "apply_patch", Phase: CallPhase.Queued }))
+            {
+                await Task.Delay(20, token);
+            }
             Assert(!queued.IsCompleted, "Active Bash holds the shared workspace lock.");
             await cancelled.CancelAsync();
             try

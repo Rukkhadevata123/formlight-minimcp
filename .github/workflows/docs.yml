@@ -103,8 +103,11 @@ jobs:
           grep -Fq "<link>${base}</link>" feed.xml
           grep -Fq "<loc>${base}docs/usage.html</loc>" sitemap.xml
           jq -e 'any(.documents[]; .title == "使用指南")' search-index.json
-          test -s docs/images/overview.png
-          for example in examples/settings.local.json examples/settings.cloudflare.json; do
+          for image in overview overview-dark overview-bash logs settings recovery; do
+            test -s "docs/images/$image.png"
+            grep -Fq "href=\"./docs/images/$image.png\"" README.html
+          done
+          for example in examples/settings.local.json examples/settings.multi.json examples/settings.cloudflare.json; do
             jq -e '
               .schemaVersion == 3 and (has("projectRoot") | not)
               and (.projects | type == "array" and length > 0)
@@ -116,6 +119,7 @@ jobs:
                   and (.root | type == "string" and length > 0)))
             ' "$example"
           done
+          jq -e '[.projects[].id] == ["notes", "handbook"]' examples/settings.multi.json
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

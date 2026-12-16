@@ -49,8 +49,8 @@ image = "avatar.svg"
 
 [hero]
 title = "MiniMcp"
-description = """用一个 MCP 连接访问多个本机项目。
-按工作区查看和恢复修改。"""
+description = """一个 MCP 连接，多个项目和工作会话。
+跟踪调用、取消任务、核对补丁。"""
 button = { text = "快速开始", link = "README.md" }
 
 [feed]

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MiniMcp.Services.Workspace;
 
 namespace MiniMcp.Recovery;
 
@@ -29,7 +30,7 @@ internal sealed partial class RecoveryStore
                     throw new InvalidDataException("Recovery entry has a noncanonical record name.");
                 var loaded = await LoadRecordCoreAsync(id, held.RootIdentity, token, forCatalog: true).ConfigureAwait(false);
                 var manifest = loaded.Snapshot.Manifest;
-                if (!string.Equals(manifest.ProjectRoot, ProjectRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                if (!ProjectWorkspace.SamePath(manifest.ProjectRoot, ProjectRoot))
                     continue;
                 rows.Add(new(id, name, manifest.RunId, manifest.CreatedAtUtc, manifest.State.ToString(), manifest.Paths.Length, null));
             }

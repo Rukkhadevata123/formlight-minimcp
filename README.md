@@ -1,6 +1,6 @@
 # MiniMcp
 
-MiniMcp 是运行在个人电脑上的跨平台 MCP 服务（Windows / Linux），提供命令行（CLI）与浏览器本机管理界面（Blazor WebUI）。外部 MCP 客户端通过本机 Bearer 令牌或 Cloudflare Access 认证后，即可通过 Streamable HTTP 访问同一份配置中登记的多个本机项目和 Git worktree。
+MiniMcp 在 Windows 或 Linux 上运行。用 CLI 或本机 Blazor 管理页启动一次服务，多个对话就能通过同一个 Streamable HTTP 端点分别处理不同项目。需要在同一仓库并行修改时，可为每个任务登记一个已有的 Git worktree。
 
 服务提供六个工具。先列出项目并建立工作会话，后续调用带上该会话的三项标识。
 
@@ -40,7 +40,7 @@ MiniMcp 运行在 Windows x64 与 Linux x64，需要 **ASP.NET Core Runtime 11.0
 }
 ```
 
-将 `root` 改为已有工作区的路径。相对路径从配置文件所在目录解析。在 Linux 默认配置目录下，可用 `../../my-project` 指向家目录中的项目。多个项目共用同一端口和认证，详见[多项目与 worktree 示例](docs/configuration.md)。
+将 `root` 改为已有工作区的路径。相对路径从配置文件所在目录解析。在 Linux 默认配置目录下，可用 `../../my-project` 指向家目录中的项目。要试用下方截图里的两个项目，下载[双项目配置](examples/settings.multi.json)，将两个 `root` 分别改为自己的目录。多个项目共用同一端口和认证，详见[多项目与 worktree 示例](docs/configuration.md)。
 
 在 `settings.json` 所在目录打开终端，生成包含 64 个十六进制字符的本机凭据文件 `local-mcp-token`：
 
@@ -113,22 +113,30 @@ dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 
 ## 界面预览
 
-以下截图来自实际运行的 Blazor 管理页，以 2 倍像素密度截取。本机账号和项目路径已替换为示例值。点击图片可查看原图。
+以下截图来自实际运行的 Blazor 管理页，以 2 倍像素密度截取。账号和本机路径使用示例值，端口以你的配置为准。点击图片可查看原图。
 
-[![MiniMcp 概览页](docs/images/overview.png)](docs/images/overview.png)
+**两个对话共用一个连接。** 会话 #1 正在处理 `handbook/main`，会话 #2 刚在 `notes/main` 提交补丁。点击会话编号可查看各自的日志。
 
-[![修改记录与完整反向预览](docs/images/recovery.png)](docs/images/recovery.png)
+[![概览中两个项目各自的会话、分支和最近结果](docs/images/overview.png)](docs/images/overview.png)
+
+**从提交追到原工作区。** 在补丁结果旁点“查看记录”，核对目录、分支和完整反向差异，再决定是否恢复。
+
+[![notes 工作区内 preferences.json 的反向预览与恢复入口](docs/images/recovery.png)](docs/images/recovery.png)
 
 <details>
-<summary>实时 Bash 调用、运行日志、运行配置与深色概览</summary>
+<summary>展开查看同目录排队、取消结果、双项目设置与深色概览</summary>
 
-[![概览页实时 Bash 调用与排队状态](docs/images/overview-bash.png)](docs/images/overview-bash.png)
+会话 #2 执行检查时，另一个共用目录的会话 #3 正在等待。点会话 #3 旁的“取消调用”只会撤掉这一项。
 
-[![运行日志（含工具调用完成摘要）](docs/images/logs.png)](docs/images/logs.png)
+[![notes 的两个会话共用目录，分别显示运行中和等待执行](docs/images/overview-bash.png)](docs/images/overview-bash.png)
 
-[![运行配置](docs/images/settings.png)](docs/images/settings.png)
+筛选到 `notes/main` 后，可以看到一个命令已取消，另一个命令正常退出。勾选预演与提交两条记录即可复制摘要。
 
-[![深色概览](docs/images/overview-dark.png)](docs/images/overview-dark.png)
+[![运行日志中选中的补丁记录、已取消的调用和退出码 0](docs/images/logs.png)](docs/images/logs.png)
+
+[![设置页中 notes 和 handbook 的目录与分支校验结果](docs/images/settings.png)](docs/images/settings.png)
+
+[![深色主题下的双项目概览](docs/images/overview-dark.png)](docs/images/overview-dark.png)
 
 </details>
 

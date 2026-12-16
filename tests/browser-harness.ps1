@@ -1,0 +1,189 @@
+# Shared process, Chrome DevTools and MCP helpers. The driver owns all processes and temporary files.
+function Assert-Check([bool]$Passed, [string]$Message) {
+    if (-not $Passed) { throw $Message }
+}
+
+function Get-Port {
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    try { return $listener.LocalEndpoint.Port } finally { $listener.Stop() }
+}
+
+function Test-Listener([int]$Port) {
+    $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+    return [bool]($listeners | Where-Object { $_.Port -eq $Port -and $_.Address.Equals([Net.IPAddress]::Loopback) })
+}
+
+function Start-CheckProcess([string]$Exe, [string[]]$Arguments, [bool]$CaptureOutput, [hashtable]$Environment = @{}) {
+    $start = [Diagnostics.ProcessStartInfo]::new($Exe)
+    $start.CreateNoWindow = $true
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $CaptureOutput
+    $start.RedirectStandardError = $true
+    $start.WorkingDirectory = $fixture.FullName
+    foreach ($arg in $Arguments) { $start.ArgumentList.Add($arg) }
+    foreach ($key in $Environment.Keys) { $start.Environment[$key] = $Environment[$key] }
+    return [Diagnostics.Process]::Start($start)
+}
+
+function Start-ManagementHost([int]$Port, [hashtable]$Environment = @{}) {
+    $arguments = $program + @('--port', "$Port", '--config', 'settings.json')
+    $process = Start-CheckProcess $hostExe $arguments $true $Environment
+    $instance = @{ Port = $Port; Process = $process; Errors = $process.StandardError.ReadToEndAsync() }
+    $webHosts.Add($instance)
+
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    while ($deadline.Elapsed.TotalSeconds -lt 10) {
+        $remaining = [TimeSpan]::FromSeconds(10) - $deadline.Elapsed
+        if ($remaining -le [TimeSpan]::Zero) { break }
+        $line = $process.StandardOutput.ReadLineAsync().WaitAsync($remaining).GetAwaiter().GetResult()
+        if ($null -eq $line) { break }
+        if ($line -match '^Management access code: ([0-9A-F]{32})$') {
+            $instance.Code = $Matches[1]
+            $instance.Output = $process.StandardOutput.ReadToEndAsync()
+            return $instance
+        }
+    }
+    throw "Management host on port $Port did not print the access code."
+}
+
+function Stop-ManagementHost($Instance) {
+    if (-not $Instance.Process.HasExited) {
+        $Instance.Process.Kill($true)
+        $Instance.Process.WaitForExit()
+    }
+}
+
+function Wait-ChromeDebugPort([Diagnostics.Process]$Process, [string]$PortFile) {
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($Process.HasExited) {
+            throw "Chrome exited with code $($Process.ExitCode) before publishing its DevTools port."
+        }
+
+        try {
+            # Chrome can create the file before the first line is readable and complete.
+            $content = [IO.File]::ReadAllText($PortFile)
+            if ($content -match '\A([0-9]{1,5})\r?\n') {
+                $port = [int]$Matches[1]
+                if ($port -ge 1 -and $port -le 65535) { return $port }
+            }
+            $lastProbe = 'The file did not contain a complete, valid port line.'
+        }
+        catch [IO.IOException] {
+            $lastProbe = $_.Exception.GetBaseException().Message
+        }
+        Start-Sleep -Milliseconds 100
+    } while ($deadline.Elapsed.TotalSeconds -lt 10)
+
+    throw "Chrome did not publish a DevTools port within 10 seconds. Last attempt: $lastProbe"
+}
+
+function Invoke-Cdp($Socket, [string]$Method, [hashtable]$Parameters = @{}) {
+    $id = ++$script:requestId
+    $command = @{ id = $id; method = $Method; params = $Parameters } | ConvertTo-Json -Depth 8 -Compress
+    $bytes = [Text.Encoding]::UTF8.GetBytes($command)
+    $timeout = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(8))
+    $buffer = [byte[]]::new(32768)
+    try {
+        $Socket.SendAsync([ArraySegment[byte]]::new($bytes), [Net.WebSockets.WebSocketMessageType]::Text,
+            $true, $timeout.Token).GetAwaiter().GetResult()
+        while ($true) {
+            $stream = [IO.MemoryStream]::new()
+            try {
+                do {
+                    $received = $Socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $timeout.Token).GetAwaiter().GetResult()
+                    if ($received.MessageType -eq [Net.WebSockets.WebSocketMessageType]::Close) { throw 'Chrome closed the CDP connection' }
+                    $stream.Write($buffer, 0, $received.Count)
+                } while (-not $received.EndOfMessage)
+                $reply = [Text.Encoding]::UTF8.GetString($stream.ToArray()) | ConvertFrom-Json
+            }
+            finally { $stream.Dispose() }
+            if ($reply.id -ne $id) { continue }
+            if ($reply.error) { throw "$Method failed: $($reply.error.message)" }
+            return $reply.result
+        }
+    }
+    finally { $timeout.Dispose() }
+}
+
+function Eval($Tab, [string]$Expression) {
+    $reply = Invoke-Cdp $Tab.Socket 'Runtime.evaluate' @{ expression = $Expression; returnByValue = $true; userGesture = $true }
+    if ($reply.exceptionDetails) { throw "Browser expression failed: $($reply.exceptionDetails.exception.description)" }
+    return $reply.result.value
+}
+
+function Wait-Page($Tab, [string]$Expression, [string]$Description) {
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $value = Eval $Tab $Expression
+        if ($value) { return $value }
+        Start-Sleep -Milliseconds 120
+    } while ($deadline.Elapsed.TotalSeconds -lt 10)
+    $state = Eval $Tab 'JSON.stringify({body:document.body?.innerText, path:location.pathname + location.search, selected:document.querySelector("select")?.outerHTML, blazor:typeof Blazor})'
+    throw "Timed out waiting for $Description. Page text: $state"
+}
+
+function Open-Tab {
+    $page = Invoke-RestMethod -Method Put -Uri "$debugBase/json/new?about:blank" -TimeoutSec 5
+    $socket = [Net.WebSockets.ClientWebSocket]::new()
+    $clients.Add($socket)
+    $timeout = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(5))
+    try { $socket.ConnectAsync([uri]$page.webSocketDebuggerUrl, $timeout.Token).GetAwaiter().GetResult() }
+    finally { $timeout.Dispose() }
+    $null = Invoke-Cdp $socket 'Page.navigate' @{ url = $webUrl }
+    return @{ Id = $page.id; Socket = $socket }
+}
+
+function Invoke-McpTool([string]$Name, [hashtable]$Arguments, [switch]$ExpectError, [switch]$Background) {
+    if ($Name -in 'read_file', 'bash', 'apply_patch') {
+        $Arguments = @{
+            project_id = $script:workSession.project_id
+            workspace_id = $script:workSession.workspace_id
+            session_id = $script:workSession.session_id
+        } + $Arguments
+    }
+    $call = @{
+        jsonrpc = '2.0'; id = 1; method = 'tools/call'
+        params = @{
+            name = $Name; arguments = $Arguments
+            _meta = @{
+                'io.modelcontextprotocol/protocolVersion' = '2026-07-28'
+                'io.modelcontextprotocol/clientInfo' = @{ name = 'close-tab-smoke'; version = '1.0' }
+                'io.modelcontextprotocol/clientCapabilities' = @{}
+            }
+        }
+    } | ConvertTo-Json -Depth 8 -Compress
+    $headers = @{
+        Authorization = "Bearer $token"
+        Accept = 'application/json, text/event-stream'
+        'Mcp-Protocol-Version' = '2026-07-28'
+        'Mcp-Method' = 'tools/call'
+        'Mcp-Name' = $Name
+    }
+    $request = @{ Method='Post'; Uri="$mcpUrl/mcp"; ContentType='application/json'; Body=$call; Headers=$headers }
+    if ($Background) {
+        return Start-ThreadJob -ArgumentList $request -ScriptBlock {
+            param($Request)
+            (Invoke-WebRequest @Request -TimeoutSec 60 -ErrorAction Stop).Content
+        }
+    }
+    $response = Invoke-WebRequest @request -TimeoutSec 5
+    $line = ($response.Content -split '\r?\n' | Where-Object { $_.StartsWith('data: ') } | Select-Object -First 1)
+    $result = if ($line) { $line.Substring(6) | ConvertFrom-Json } else { $response.Content | ConvertFrom-Json }
+    Assert-Check ($null -ne $result.result -and [bool]$result.result.isError -eq $ExpectError.IsPresent) "Unexpected MCP result for $Name."
+    if ($Name -in 'read_file', 'bash', 'apply_patch') {
+        return $result.result.structuredContent.data
+    }
+    return $result.result.structuredContent
+}
+
+function Open-McpWorkSession([string]$ProjectId = 'default', [string]$WorkspaceId = 'main') {
+    $script:workSession = Invoke-McpTool open_session @{ project_id=$ProjectId; workspace_id=$WorkspaceId }
+    Assert-Check ($script:workSession.session_id -and $script:workSession.project_id -ceq $ProjectId -and $script:workSession.workspace_id -ceq $WorkspaceId) 'Expected a bound workspace session.'
+}
+
+function Read-Mcp {
+    $read = Invoke-McpTool 'read_file' @{ path='sample.txt'; start_line=2; end_line=2 }
+    Assert-Check ($read.content -ceq "second`n") 'The independent MCP client did not read the sample line.'
+}

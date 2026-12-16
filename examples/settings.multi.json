@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 3,
+  "projects": [
+    { "id": "notes", "workspaces": [{ "id": "main", "root": "./notes" }] },
+    { "id": "handbook", "workspaces": [{ "id": "main", "root": "./handbook" }] }
+  ],
+  "port": 8000,
+  "authentication": {
+    "mode": "Local"
+  },
+  "recoveryDirectory": "./history"
+}

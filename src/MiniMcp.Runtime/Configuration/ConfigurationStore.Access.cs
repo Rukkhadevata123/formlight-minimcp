@@ -77,7 +77,7 @@ public sealed partial class ConfigurationStore
         var token = ResolveRelativeTo(settings.TokenFilePath, file, "tunnel.tokenFilePath");
         var overlaps = ProjectWorkspace.ContainsPath(recovery, token)
             || ProjectWorkspace.SamePath(file, token)
-            || ProjectWorkspace.SamePath(token, Path.Combine(Path.GetDirectoryName(file)!, LocalCredential.FileName));
+            || ProjectWorkspace.SamePath(token, LocalCredential.PathFor(file));
         return overlaps
             ? throw new ConfigurationException("Keep the tunnel credential separate from the project, settings, local credential and recovery storage.")
             : token;

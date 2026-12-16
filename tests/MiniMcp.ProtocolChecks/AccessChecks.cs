@@ -97,7 +97,7 @@ internal static class AccessChecks
         await using (runtime)
         {
             var endpoint = new Uri(runtime.Address, "/mcp");
-            using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
+            using var http = CreateLoopbackClient();
             var valid = Sign(key);
             if (!managed)
             {

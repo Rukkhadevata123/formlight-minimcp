@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MiniMcp;
 using MiniMcp.Services.Processes;
 using ModelContextProtocol.Protocol;
 using static Check;
@@ -88,6 +89,25 @@ internal static class BashChecks
                 ["timeout_seconds"] = seconds
             }, callToken);
         }
+    }
+
+    internal static async Task CheckHostStopAsync(McpRuntime runtime, McpSession session, string project, HttpClient http, CancellationToken token)
+    {
+        using var request = CreateToolRequest(new Uri(runtime.Address, "/mcp"), "tools/call", "bash",
+            session.Bind(new() { ["command"] = ChildCommand("stop") + "\nwait" }));
+        Task<HttpResponseMessage> pending;
+        await using (runtime)
+        {
+            // Keep the HTTP client connected while the owner stops this listener.
+            pending = http.SendAsync(request, token);
+            await WaitForMarkerAsync(project, "stop", token);
+        }
+        using var response = await pending;
+        Assert(runtime.BashActivity.GetCalls().Count == 0, "Stopping the listener clears its live Bash command.");
+        var body = await response.Content.ReadAsStringAsync(token);
+        Assert(!body.Contains("\"exitCode\":0", StringComparison.Ordinal), "Host stop interrupted the command.");
+        await Task.Delay(TimeSpan.FromSeconds(4), token);
+        Assert(!File.Exists(Path.Combine(project, "stop.late")), "Host stop cleaned up the live child.");
     }
 
     internal static string ChildCommand(string name)

@@ -56,17 +56,15 @@ internal static class CliApplication
 
         if (args[0] == "check")
         {
-            Console.WriteLine($"Configuration OK ({configuration.SettingsFile})");
-            var authentication = configuration.PublicEndpoint is null ? "Local credential ready" : configuration.AuthenticationMode;
-            Console.WriteLine($"{authentication} | 127.0.0.1:{configuration.Port}");
-            PrintWorkspaces(configuration);
-            if (configuration.PublicEndpoint is { } endpoint)
-                Console.WriteLine($"Configured public endpoint {endpoint}");
-            Console.WriteLine($"Recovery directory {configuration.RecoveryDirectory}");
-            Console.WriteLine($"Bash {configuration.BashPath} | service account {Environment.UserName}");
+            PrintConfiguration(configuration);
             return 0;
         }
 
+        return await RunListenerAsync(configuration, cancellationToken);
+    }
+
+    private static async Task<int> RunListenerAsync(RuntimeConfiguration configuration, CancellationToken cancellationToken)
+    {
         var started = false;
         try
         {
@@ -103,6 +101,18 @@ internal static class CliApplication
         {
             return Report(Failure, error.Message);
         }
+    }
+
+    private static void PrintConfiguration(RuntimeConfiguration configuration)
+    {
+        Console.WriteLine($"Configuration OK ({configuration.SettingsFile})");
+        var authentication = configuration.PublicEndpoint is null ? "Local credential ready" : configuration.AuthenticationMode;
+        Console.WriteLine($"{authentication} | 127.0.0.1:{configuration.Port}");
+        PrintWorkspaces(configuration);
+        if (configuration.PublicEndpoint is { } endpoint)
+            Console.WriteLine($"Configured public endpoint {endpoint}");
+        Console.WriteLine($"Recovery directory {configuration.RecoveryDirectory}");
+        Console.WriteLine($"Bash {configuration.BashPath} | service account {Environment.UserName}");
     }
 
     private static void PrintWorkspaces(RuntimeConfiguration configuration)

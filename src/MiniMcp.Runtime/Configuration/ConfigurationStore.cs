@@ -96,7 +96,7 @@ public sealed partial class ConfigurationStore
         var settingsFile = document.FilePath;
         var settings = document.Settings;
         var (catalog, bash, access, tunnel) = await ResolveSettingsAsync(document, cancellationToken);
-        var credentialFile = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
+        var credentialFile = LocalCredential.PathFor(settingsFile);
         var credential = access is null ? await LocalCredential.LoadAsync(credentialFile, cancellationToken) : null;
         return new RuntimeConfiguration(catalog, settings.Port, bash, credential, access, tunnel);
     }
@@ -131,7 +131,7 @@ public sealed partial class ConfigurationStore
 
         var recovery = settings.RecoveryDirectory.Length == 0 ? _paths.RecoveryDirectory
             : ResolveRelativeTo(settings.RecoveryDirectory, settingsFile, "recoveryDirectory");
-        var credential = Path.Combine(Path.GetDirectoryName(settingsFile)!, LocalCredential.FileName);
+        var credential = LocalCredential.PathFor(settingsFile);
         if (ProjectWorkspace.SamePath(credential, settingsFile) || ProjectWorkspace.ContainsPath(recovery, settingsFile))
             throw new ConfigurationException("Keep settings separate from the credential and recovery storage.");
         var tokenFile = settings.Tunnel.Enabled ? ResolveTunnelCredentialLocation(settings.Tunnel, settingsFile, recovery) : null;

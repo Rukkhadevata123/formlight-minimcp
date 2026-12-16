@@ -49,6 +49,20 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build -- --filter mcp_ses
 | `management` | 管理宿主的启动取消、残留资源清理、过期 `RunId` 防误操作及 100 条日志缓存保留顺序。用 SDK 客户端核对会话快照、身份拒绝、排队和运行中取消、重启后旧调用拒绝、补丁记录关联及导出脱敏 |
 | `settings_recovery` | 切换配置文件、按已显示修订重启生效、停服维护会话共享与外部修订失效处理 |
 
+### 测试入口与文件位置
+
+所有组仍通过 `Program.cs` 分发。下面列出本轮拆出的代码，组名、命令和原有断言都保留。
+
+| 原位置 | 当前位置 | 可单独核对的场景 |
+| --- | --- | --- |
+| `Program.cs` 中的临时目录、配置与凭据 | `ProtocolFixture.cs` | `configuration`、`management`、`settings_recovery` |
+| `Program.cs` 中的 HTTP 请求、健康检查和认证 | `Check.cs`、`LocalToolChecks.cs` | `read_file`、`apply_patch`、`bash`。由 Kestrel 直接分配空闲端口 |
+| `Program.cs` 中的文本读取和宿主停服 | `ReadFileChecks.cs`、`BashChecks.cs` | `read_file` 核对 Unicode 和行尾，`bash` 核对停止时的进程清理 |
+| `browser-check.ps1` 中的宿主、端口、Chrome 和 MCP 请求 | `browser-harness.ps1` | Windows 全部浏览器场景共用，仍由入口清理临时目录和进程 |
+| `browser-check.ps1` 中的概览、设置与恢复 | `browser-overview.ps1`、`browser-settings.ps1` | 默认场景与 `-SettingsRecovery`。多会话仍在 `browser-sessions.ps1` |
+
+`apply_patch` 等待运行时报告补丁已进入 `Queued` 再取消，避免把客户端仍在发送的请求当成已经排队的工作。`bash` 的延迟写入检查保留观察窗口，用于捕捉本应退出的子进程。Linux 另核对文件权限与进程组，Windows 核对 Job Object 和目录联接。
+
 ## 静态分析与风格检查
 
 ```powershell
@@ -83,3 +97,13 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -WorkspaceSessions
 ```powershell
 pwsh -NoProfile -File ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath .\artifacts\unpacked\web\MiniMcp.Web.exe -SettingsRecovery
 ```
+
+## 重新拍摄管理页截图
+
+在 Windows 上完成 Release 构建后，选择一个尚不存在的输出目录。可追加上文的 `-PublishedWebPath`，直接拍摄解压包中的 Web 程序。
+
+```powershell
+pwsh -NoProfile -File ./tests/browser-check.ps1 -Configuration Release -ScreenshotDirectory ./artifacts/docs-shots
+```
+
+`browser-screenshots.ps1` 使用[双项目示例](../examples/settings.multi.json)、临时仓库、随机端口和一次性凭据。它通过 MCP 实际读取文件、预演和提交补丁，发起两次 Bash 调用并从概览取消排队的一次。Chrome 按 1366 像素宽和 2 倍像素密度拍摄浅色与深色概览、排队状态、日志筛选、设置和恢复预览。截图前将页面中的本机账号和临时路径替换为示例值，检查敏感内容和布局溢出。检查生成的六张 PNG 后再更新 `docs/images/`，最后用 Folio 的 `--strict-links` 构建文档站。

@@ -11,7 +11,7 @@ internal static partial class ManagementChecks
     {
         await using var controller = new RuntimeController(store, file, Path.GetDirectoryName(file)!, new HostLifetime(token),
             (config, ct, id, writeLog) => McpRuntime.StartAsync(config, 0, ct, id, writeLog: writeLog));
-        using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
+        using var http = CreateLoopbackClient();
         http.DefaultRequestHeaders.Authorization = new("Bearer", credential);
         await controller.StartRunAsync(null);
         var run = controller.Snapshot.RunId!.Value;

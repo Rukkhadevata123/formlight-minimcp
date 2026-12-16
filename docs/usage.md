@@ -70,11 +70,19 @@ minimcp run [--config <path>]
    - 检查草稿后核对每个工作区的绝对路径和分支。保存时运行中的服务仍使用原清单。核对待重启差异后，点击「重启并应用配置」。
    - 提供**检查草稿与本机依赖**（不写盘即校验）、**放弃草稿并重载**、**下载已保存配置**以及**保存并使用配置**。存在未保存修改时离开页面会触发离开确认，防止草稿丢失。
 
-### 实时 Bash 活动与日志摘要一览
+### 用两个对话跟踪一次修改
 
-下图展示了概览页上的两个 Bash 调用，一条正在执行，另一条正在等待工作区写锁。
+1. 下载[双项目配置](../examples/settings.multi.json)。把 `notes` 和 `handbook` 的目录改为本机两个已有项目的根目录，按[快速开始](../README.md)准备凭据并启动服务。让两个对话使用同一个 MCP 连接。
+2. 在第一个对话中说“在 handbook 的 main 工作区打开会话，读 README.md 的前十行”。在第二个对话中说“在 notes 的 main 工作区打开会话，先读 preferences.json，再预演把主题改为 system”。请根据实际文件名调整任务。核对预演后再指示客户端提交。
+3. 在 `notes/main` 中执行检查命令时，`handbook/main` 仍可独立工作。若另开会话也在 `notes/main` 执行命令，概览会标出共用目录。下图的会话 #2 正在运行，#3 等待执行。点 #3 旁的**取消调用**，核对 #2 仍在运行。
 
-![概览页实时 Bash 调用](images/overview-bash.png)
+[![同一工作区内两个会话的 Bash 命令与单次取消入口](images/overview-bash.png)](images/overview-bash.png)
+
+4. 在日志页先选运行，再选 `notes/main`，可同时查看 #2 的退出码和 #3 的取消结果。需要单独跟踪时，再选一个工作会话。在补丁提交行点**查看记录**，核对恢复页的项目、目录、分支与 `changeId`。查看预览不会改动文件。
+
+[![按 notes/main 筛选，查看补丁提交与两条命令的结果](images/logs.png)](images/logs.png)
+
+### 日志摘要
 
 工具调用完成和受管隧道的连接诊断会生成以下摘要。管理页保留最近 100 条运行日志。从 CLI 启动的服务在终端输出摘要。
 
@@ -85,8 +93,6 @@ minimcp run [--config <path>]
 | `bash` | 信息 / 错误 | `bash · 73 ms · 退出码 0`（超时记为错误 `超时`） | 命令正文与 stdout/stderr |
 | `apply_patch` | 信息 / 错误 | `apply_patch · 20 ms · 预演 · 2 个文件` / `apply_patch · 158 ms · 已提交 · 2 个文件 · changeId=<UUID>` | 补丁原文与文件路径 |
 | 受管隧道 | 信息 / 警告 / 错误 | `cloudflared · 已连接 Cloudflare 边缘节点 · 连接 #0 · quic` | URL、请求头、凭据与原始输出 |
-
-![运行日志中的工具调用完成摘要](images/logs.png)
 
 ## 3. MCP 客户端连接与工作会话
 

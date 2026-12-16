@@ -9,6 +9,11 @@ internal sealed class LocalCredential(byte[] tokenHash)
     internal const string FileName = "local-mcp-token";
     private const int TokenLength = 64;
 
+    internal static string PathFor(string settingsFile)
+    {
+        return Path.Combine(Path.GetDirectoryName(settingsFile)!, FileName);
+    }
+
     internal static async Task<LocalCredential> LoadAsync(string file, CancellationToken cancellationToken)
     {
         byte[] bytes;
