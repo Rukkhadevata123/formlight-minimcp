@@ -100,7 +100,25 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -Worktrees
 
 ```powershell
 pwsh -NoProfile -File ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath .\artifacts\unpacked\web\MiniMcp.Web.exe -SettingsRecovery
+pwsh -NoProfile -File ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath .\artifacts\unpacked-sc\app\MiniMcp.Web.exe
 ```
+
+## 发布包验收与 GitHub Release
+
+`CI and Release` 在 Windows 和 Linux 上分别构建框架依赖版与自包含版。两种包都要解压后运行 CLI 和管理页。Linux 检查登录页及其 CSS、JS，Windows 对两种包各跑一次默认浏览器场景，其余场景沿用框架依赖版或专用测试宿主。
+
+自包含版的两个入口共用 `app/`。打包脚本先独立发布两个程序，再用两份 SHA-256 清单逐项核对合并结果。同名文件内容不同会使打包失败。复测命令见 [Windows 运行](../docs/windows.md)和 [Linux 运行与 systemd](../docs/linux.md)。
+
+1. 在 `Directory.Build.props` 设置 `VersionPrefix`。将审阅过的改动提交到 `main` 并推送。分支构建和手动运行工作流只生成可下载的 Actions 产物。
+2. 在 [Actions](https://github.com/Rukkhadevata123/formlight-minimcp/actions) 确认目标提交的两个平台都通过。如果本次更新了文档，也核对 `Deploy Docs`。在本地核对 `git rev-parse HEAD` 与已通过的提交一致。
+3. 给该提交创建并单独推送新标签。下例用于首次发布 2.0.1，以后随版本号替换，保留已发布的标签。
+
+   ```powershell
+   git tag -a v2.0.1 -m "MiniMcp 2.0.1" HEAD
+   git push origin refs/tags/v2.0.1
+   ```
+
+4. 标签推送会重新运行 CI。两个平台通过后，工作流使用本次验证过的归档创建 [GitHub Release](https://github.com/Rukkhadevata123/formlight-minimcp/releases)。核对两份 ZIP、两份 tar.gz 和一份含四行的 `SHA256SUMS`。带连字符的标签（如 `v2.0.1-rc.1`）会标记为预发布。
 
 ## 重新拍摄管理页截图
 

@@ -94,17 +94,17 @@ flowchart TD
 - `tunnel.enabled` 为 `true` 时，MiniMcp 会在启动 MCP 后自动以 `tokenFilePath` 拉起 `cloudflared`，停服时一并清理。`tunnel.executablePath` 留空时自动从 `PATH` 查找 `cloudflared`。Linux 启用受管隧道需要 `/usr/bin/setsid`。
 - 如果你使用系统服务或外部进程独立管理 `cloudflared`，可将 `tunnel.enabled` 设为 `false`，同时保留 `authentication.mode = "CloudflareAccess"`。
 
-启动前先校验配置：
+启动前先校验配置。下例使用 Windows 自包含版。框架依赖版使用 `.\cli\minimcp.exe`，其他平台的路径见[使用指南](usage.md)。
 
 ```powershell
-# 使用发布包（从源码运行可替换为 dotnet run --project src/MiniMcp.Cli --no-build --）
-.\cli\minimcp.exe check --config C:\path\to\settings.json
+# 从源码运行可替换为 dotnet run --project src/MiniMcp.Cli --no-build --
+.\app\minimcp.exe check --config C:\path\to\settings.json
 ```
 
 `check` 会校验字段格式、项目路径、`bash`、`cloudflared` 以及 token 文件是否可读非空，但不会联网验证 Access 登录或 Tunnel 路由。校验通过后，可通过 CLI 启动：
 
 ```powershell
-.\cli\minimcp.exe run --config C:\path\to\settings.json
+.\app\minimcp.exe run --config C:\path\to\settings.json
 ```
 
 或启动浏览器管理页 `MiniMcp.Web`，在**概览**页启动服务。管理页支持**独立启停或重试受管隧道**，不会中断正在运行的本机 MCP 监听器；概览页中显示的公网地址会明确标注“待客户端验证”。

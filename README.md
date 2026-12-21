@@ -17,7 +17,16 @@ MiniMcp 面向所有者授权的客户端：由所有者通过 CLI 或本机管�
 
 ## 开始使用
 
-MiniMcp 运行在 Windows x64 与 Linux x64，需要 **ASP.NET Core Runtime 11.0.1 或后续 11.0 补丁版**（从源码构建需要 **.NET 11 SDK**）。Bash 在 Windows 上依赖 [Git for Windows](https://git-scm.com/install/windows) 的 Git Bash，在 Linux 上依赖 Bash 与 `util-linux` 提供的 `/usr/bin/setsid`。项目根为 Git 工作区时，建立会话、补丁和恢复需要在服务账号的 `PATH` 中找到 `git`。Bash 搜索可用 `rg` 或 `grep`，启用受管隧道时需要 [cloudflared](https://developers.cloudflare.com/tunnel/downloads/)。项目不自动下载这些外部程序。
+从 [GitHub Releases](https://github.com/Rukkhadevata123/formlight-minimcp/releases) 下载一个平台包和同一版本的 `SHA256SUMS`。**首次使用推荐自包含版**，解压即可启动 CLI 或管理页，无需安装 .NET。已安装运行时的机器可以选下载量更小的框架依赖版。
+
+| 平台 | 自包含版 | 框架依赖版 |
+| --- | --- | --- |
+| [Windows x64](docs/windows.md) | `minimcp-win-x64-self-contained.zip` | `minimcp-win-x64.zip` |
+| [Linux x64](docs/linux.md) | `minimcp-linux-x64-self-contained.tar.gz` | `minimcp-linux-x64.tar.gz` |
+
+自包含版从 v2.0.1 起提供，CLI 和管理页共用 `app/` 下的运行时，更新运行时需更换整个包。框架依赖版保留 `cli/` 和 `web/`，本机需具备 `Microsoft.NETCore.App` 和 `Microsoft.AspNetCore.App` 11.0.1 或后续 11.0 补丁版。从源码构建需要 **.NET 11 SDK**。
+
+两种包都需要另外准备外部工具。Windows 使用 [Git for Windows](https://git-scm.com/install/windows) 的 Git Bash，Linux 需要 Bash 与 `util-linux` 提供的 `/usr/bin/setsid`。项目根为 Git 工作区时，建立会话、补丁和恢复需要在服务账号的 `PATH` 中找到 `git`。Bash 搜索可用 `rg` 或 `grep`，启用受管隧道时需要 [cloudflared](https://developers.cloudflare.com/tunnel/downloads/)。
 
 **升级前请核对配置和恢复记录。** 配置只接受 v3，旧版 `projectRoot` 请按[配置说明](docs/configuration.md)手动改写。恢复清单使用独立的格式 2，记录目录身份和 Git 状态。格式 1 的备份原样保留，无法在新版中直接恢复。详见[使用指南](docs/usage.md)。
 
@@ -66,16 +75,16 @@ Linux 要求 `local-mcp-token` 仅对当前用户可读写（`chmod 600`）。
 
 ### 2. 启动本机管理界面（推荐）
 
-从 [GitHub Releases](https://github.com/Rukkhadevata123/formlight-minimcp/releases) 下载对应平台的发布包（`minimcp-win-x64.zip` 或 `minimcp-linux-x64.tar.gz`，内含 `cli/` 与 `web/`），解压后直接运行管理端：
+按平台指南校验并完整解压发布包，在解压目录中运行。以下示例使用自包含版。框架依赖版将管理页路径中的 `app` 换为 `web`，CLI 路径中的 `app` 换为 `cli`。
 
 ```powershell
 # Windows
-.\web\MiniMcp.Web.exe --config C:\path\to\settings.json --port 8765
+.\app\MiniMcp.Web.exe --config C:\path\to\settings.json --port 8765
 ```
 
 ```bash
 # Linux
-./web/MiniMcp.Web --config /path/to/settings.json --port 8765
+./app/MiniMcp.Web --config /path/to/settings.json --port 8765
 ```
 
 从源码运行时，在仓库根目录构建。以下命令使用平台默认配置；配置保存在其他位置时，追加 `--config <配置文件的绝对路径>`。
@@ -97,12 +106,12 @@ dotnet run --project src/MiniMcp.Web --no-build -- --port 8765
 
 ```powershell
 # 校验配置、本机凭据与 Bash 路径
-.\cli\minimcp.exe check --config C:\path\to\settings.json
+.\app\minimcp.exe check --config C:\path\to\settings.json
 # 前台运行 MCP 服务（Ctrl+C 停止，Linux 亦支持 SIGTERM）
-.\cli\minimcp.exe run --config C:\path\to\settings.json
+.\app\minimcp.exe run --config C:\path\to\settings.json
 ```
 
-从源码运行时，将 `.\cli\minimcp.exe` 替换为 `dotnet run --project src/MiniMcp.Cli --no-build --`。省略 `--config` 时默认读取平台配置目录下的 `settings.json`。
+Linux 自包含版使用 `./app/minimcp`，框架依赖版使用 `./cli/minimcp`。从源码运行时，将可执行文件路径替换为 `dotnet run --project src/MiniMcp.Cli --no-build --`。省略 `--config` 时默认读取平台配置目录下的 `settings.json`。
 
 ### 4. 连接客户端
 
@@ -172,7 +181,7 @@ dotnet build MiniMcp.slnx --no-restore --no-incremental -p:AnalysisModeStyle=Rec
 dotnet format style MiniMcp.slnx --no-restore --verify-no-changes --severity warn
 ```
 
-各组检查的覆盖范围与 Windows Chrome 浏览器验收命令见[测试清单](tests/README.md)。
+各组检查的覆盖范围、Windows Chrome 浏览器验收命令和 GitHub Release 发布步骤见[测试清单](tests/README.md)。
 
 ## 实现参考与许可证
 

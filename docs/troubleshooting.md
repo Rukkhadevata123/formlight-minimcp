@@ -2,6 +2,7 @@
 
 ## 1. 配置校验或启动失败
 
+- **提示缺少 .NET 或 ASP.NET Core**。框架依赖版用 `dotnet --list-runtimes` 核对 `Microsoft.NETCore.App` 和 `Microsoft.AspNetCore.App`。也可以改用文件名带 `-self-contained` 的包，完整解压到新目录，从 `app/` 启动。若使用计划任务或 systemd，记得同步更新启动路径。详见 [Windows](windows.md) 和 [Linux](linux.md) 部署指南。
 - **先运行配置检查**：执行 `minimcp check --config <settings.json>`（或在管理页**设置**点击**检查草稿与本机依赖**）。
 - **v3 Schema 与严格 JSON**：`settings.json` 必须显式包含 `"schemaVersion": 3`，单文件不超过 64 KiB，字段名与 `authentication.mode`（`Local` / `CloudflareAccess`）区分大小写，拒绝未知字段、重复键和错误类型。
 - **相对路径与链接限制**：`settings.json` 内的相对路径以该配置文件所在目录为基准，不会展开 `~` 或环境变量。`projects[].workspaces[].root` 不能是文件系统根目录或用户主目录，不能与 `recoveryDirectory` 相互包含；所有配置、凭据、项目与恢复路径均拒绝符号链接和 Windows junction。

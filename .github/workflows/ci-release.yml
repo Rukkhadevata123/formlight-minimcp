@@ -21,11 +21,16 @@ jobs:
           - os: ubuntu-24.04
             platform: linux-x64
             archive: minimcp-linux-x64.tar.gz
+            standalone: minimcp-linux-x64-self-contained.tar.gz
           - os: windows-2025
             platform: win-x64
             archive: minimcp-win-x64.zip
+            standalone: minimcp-win-x64-self-contained.zip
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    env:
+      ARCHIVE: ${{ matrix.archive }}
+      STANDALONE: ${{ matrix.standalone }}
     defaults:
       run:
         shell: bash
@@ -45,44 +50,54 @@ jobs:
       - name: Run protocol and runtime checks
         run: dotnet run --project tests/MiniMcp.ProtocolChecks -c Release --no-build
 
-      - name: Publish CLI and web host
+      - name: Publish framework-dependent and self-contained hosts
         run: |
           dotnet publish src/MiniMcp.Cli -c Release --no-build --no-restore --no-self-contained -o artifacts/stage/cli
           dotnet publish src/MiniMcp.Web -c Release --no-build --no-restore --no-self-contained -o artifacts/stage/web
           cp LICENSE artifacts/stage/
+          bash eng/publish-self-contained.sh "${{ matrix.platform }}" artifacts/self-contained
 
-      - name: Verify Linux archive
+      - name: Verify Linux archives
         if: runner.os == 'Linux'
         run: |
-          tar -czf artifacts/minimcp-linux-x64.tar.gz -C artifacts/stage cli web LICENSE
-          mkdir artifacts/unpacked
-          tar -xzf artifacts/minimcp-linux-x64.tar.gz -C artifacts/unpacked
-          unpacked="$PWD/artifacts/unpacked"
-          cd "$RUNNER_TEMP"
-          "$unpacked/cli/minimcp" --help
-          "$unpacked/web/MiniMcp.Web" --port 18765 > web-smoke.log 2>&1 &
-          host_pid=$!
-          trap 'kill "$host_pid" 2>/dev/null || true; wait "$host_pid" || true' EXIT
-          url=http://127.0.0.1:18765
-          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$url/sign-in" -o sign-in.html
-          grep -Eq 'href="[^"]+\.css"' sign-in.html
-          grep -Eq 'src="[^"]+\.js"' sign-in.html
-          grep -oE '(href|src)="[^"]+\.(css|js)"' sign-in.html | cut -d '"' -f 2 |
-            while IFS= read -r asset; do
-              status=$(curl -fsS -o /dev/null -w '%{http_code}' "$url/${asset#/}")
-              test "$status" = 200
-            done
+          tar -czf "artifacts/$ARCHIVE" -C artifacts/stage cli web LICENSE
+          tar -czf "artifacts/$STANDALONE" -C artifacts/self-contained/stage app LICENSE
+          verify_archive() (
+            unpacked="$PWD/artifacts/unpacked/$1"
+            mkdir -p "$unpacked"
+            tar -xzf "artifacts/$1" -C "$unpacked"
+            cd "$RUNNER_TEMP"
+            "$unpacked/$2/minimcp" --help
+            "$unpacked/$3/MiniMcp.Web" --port 18765 > "$1.log" 2>&1 &
+            host_pid=$!
+            trap 'kill "$host_pid" 2>/dev/null || true; wait "$host_pid" || true' EXIT
+            url=http://127.0.0.1:18765
+            curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$url/sign-in" -o sign-in.html
+            grep -Eq 'href="[^"]+\.css"' sign-in.html
+            grep -Eq 'src="[^"]+\.js"' sign-in.html
+            grep -oE '(href|src)="[^"]+\.(css|js)"' sign-in.html | cut -d '"' -f 2 |
+              while IFS= read -r asset; do
+                status=$(curl -fsS -o /dev/null -w '%{http_code}' "$url/${asset#/}")
+                test "$status" = 200
+              done
+          )
+          verify_archive "$ARCHIVE" cli web
+          verify_archive "$STANDALONE" app app
 
-      - name: Verify Windows archive and browser scenarios
+      - name: Verify Windows archives and browser scenarios
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          [IO.Compression.ZipFile]::CreateFromDirectory('artifacts/stage', 'artifacts/minimcp-win-x64.zip')
-          [IO.Compression.ZipFile]::ExtractToDirectory('artifacts/minimcp-win-x64.zip', 'artifacts/unpacked')
-          ./artifacts/unpacked/cli/minimcp.exe --help
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          function Test-Archive($Stage, $Name, $Destination, $Cli, $Web) {
+            [IO.Compression.ZipFile]::CreateFromDirectory($Stage, "artifacts/$Name")
+            [IO.Compression.ZipFile]::ExtractToDirectory("artifacts/$Name", $Destination)
+            & "$Destination/$Cli/minimcp.exe" --help
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath "$Destination/$Web/MiniMcp.Web.exe"
+          }
+          Test-Archive artifacts/stage $env:ARCHIVE artifacts/unpacked cli web
+          Test-Archive artifacts/self-contained/stage $env:STANDALONE artifacts/unpacked-sc app app
           $web = './artifacts/unpacked/web/MiniMcp.Web.exe'
-          ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web
           ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -ManagedTunnel
           ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -PortConflict
           ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -SettingsRecovery
@@ -90,11 +105,20 @@ jobs:
           ./tests/browser-check.ps1 -Configuration Release -PublishedWebPath $web -Worktrees
           ./tests/browser-check.ps1 -Configuration Release -CleanupFault
 
-      - name: Upload verified archive
+      - name: Upload framework-dependent archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.archive }}
           path: artifacts/${{ matrix.archive }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+
+      - name: Upload self-contained archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.standalone }}
+          path: artifacts/${{ matrix.standalone }}
           archive: false
           overwrite: true
           if-no-files-found: error
@@ -119,7 +143,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=(minimcp-win-x64.zip minimcp-linux-x64.tar.gz)
+          assets=(minimcp-win-x64{,-self-contained}.zip minimcp-linux-x64{,-self-contained}.tar.gz)
           sha256sum "${assets[@]}" > SHA256SUMS
           flags=(--verify-tag --generate-notes)
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi

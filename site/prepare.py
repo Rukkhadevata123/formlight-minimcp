@@ -45,14 +45,14 @@ DOCUMENT_METADATA = {
     },
     "docs/windows.md": {
         "title": "Windows 运行",
-        "description": "安装 .NET 运行时和 Git Bash，设置登录后自动启动。",
+        "description": "选择自包含版或框架依赖版，准备 Git Bash，设置登录后自动启动。",
         "category": ["平台部署"],
         "tags": ["Windows", "发布包", "部署"],
         "share_image": "docs/images/overview.png",
     },
     "docs/linux.md": {
         "title": "Linux 运行与 systemd",
-        "description": "准备 Bash 和 setsid，用 systemd 用户服务托管 MiniMcp。",
+        "description": "校验并解压发布包，准备 Bash 和 setsid，用 systemd 用户服务托管 MiniMcp。",
         "category": ["平台部署"],
         "tags": ["Linux", "systemd", "发布包", "部署"],
         "share_image": "docs/images/overview.png",

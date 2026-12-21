@@ -4,6 +4,15 @@ MiniMcp 提供 **CLI** 与 **Blazor 浏览器管理页**两种运行方式，两
 
 ## 1. CLI 使用方式
 
+解压后，从下表选择入口。下文的 `minimcp` 代表对应的 CLI 路径。
+
+| 平台与版本 | CLI | 管理页 |
+| --- | --- | --- |
+| Windows 自包含版 | `.\app\minimcp.exe` | `.\app\MiniMcp.Web.exe` |
+| Windows 框架依赖版 | `.\cli\minimcp.exe` | `.\web\MiniMcp.Web.exe` |
+| Linux 自包含版 | `./app/minimcp` | `./app/MiniMcp.Web` |
+| Linux 框架依赖版 | `./cli/minimcp` | `./web/MiniMcp.Web` |
+
 ```powershell
 minimcp check [--config <path>]
 minimcp run [--config <path>]
@@ -25,14 +34,16 @@ minimcp run [--config <path>]
 
 ## 2. 浏览器管理界面（Blazor WebUI）
 
-启动本机管理宿主：
+以自包含版为例，在解压目录启动本机管理宿主。
 
 ```powershell
-# Windows（发布包）
-.\web\MiniMcp.Web.exe --config C:\path\to\settings.json --port 8765
+# Windows
+.\app\MiniMcp.Web.exe --config C:\path\to\settings.json --port 8765
+```
 
-# Linux（发布包）
-./web/MiniMcp.Web --config /path/to/settings.json --port 8765
+```bash
+# Linux
+./app/MiniMcp.Web --config /path/to/settings.json --port 8765
 ```
 
 - `--port` 指定管理页监听端口，默认为 `8765`，与 `settings.json` 中的 MCP 端口分离；省略 `--config` 时读取平台默认配置路径。
