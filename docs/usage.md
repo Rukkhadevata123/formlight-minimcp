@@ -13,7 +13,7 @@ MiniMcp 提供 **CLI** 与 **Blazor 浏览器管理页**两种运行方式，两
 | Linux 自包含版 | `./app/minimcp` | `./app/MiniMcp.Web` |
 | Linux 框架依赖版 | `./cli/minimcp` | `./web/MiniMcp.Web` |
 
-```powershell
+```text
 minimcp check [--config <path>]
 minimcp run [--config <path>]
 ```
@@ -33,6 +33,8 @@ minimcp run [--config <path>]
 > 不要用 CLI 和浏览器管理页同时占用同一个 MCP 端口。若端口已被独立 CLI 进程占用，管理页启动时会报告端口冲突。
 
 ## 2. 浏览器管理界面（Blazor WebUI）
+
+[查看管理页截图](screenshots.md)，对照同目录排队、取消和恢复预览。
 
 以自包含版为例，在解压目录启动本机管理宿主。
 
@@ -103,7 +105,7 @@ minimcp run [--config <path>]
 
 ### 用两个对话跟踪一次修改
 
-1. 下载[双项目配置](../examples/settings.multi.json)。把 `notes` 和 `handbook` 的目录改为本机两个已有项目的根目录，按[快速开始](../README.md)准备凭据并启动服务。让两个对话使用同一个 MCP 连接。
+1. 下载[双项目配置](../examples/settings.multi.json)。把 `notes` 和 `handbook` 的目录改为本机两个已有项目的根目录，按 [Windows](windows.md) 或 [Linux](linux.md) 指南准备凭据并启动服务。让两个对话使用同一个 MCP 连接。
 2. 在第一个对话中说“在 handbook 的 main 工作区打开会话，读 README.md 的前十行”。在第二个对话中说“在 notes 的 main 工作区打开会话，先读 preferences.json，再预演把主题改为 system”。请根据实际文件名调整任务。核对预演后再指示客户端提交。
 3. 在 `notes/main` 中执行检查命令时，`handbook/main` 仍可独立工作。若另开会话也在 `notes/main` 执行命令，概览会标出共用目录。下图的会话 #2 正在运行，#3 等待执行。点 #3 旁的**取消调用**，核对 #2 仍在运行。
 
@@ -162,7 +164,7 @@ minimcp run [--config <path>]
 }
 ```
 
-三个执行工具在 `structuredContent` 中返回目标项目和工作区、`callId`、`outcome`、进程清理状态 `cleanup`，以及下文所列的业务字段 `data`。Bash 非零退出仍返回 `Completed`，需检查 `data.exitCode`。超时返回 `TimedOut` 和已捕获输出。执行层拒绝或失败时，`isError` 为真，错误文本带分类，结果 `_meta["minimcp/outcome"]` 提供机器可读的分类。若已产生补丁记录，`_meta["minimcp/patch"]` 可用于核对变更 ID、文件状态与清单验证结果。
+三个执行工具在 `structuredContent` 中返回目标项目和工作区、`callId`、`outcome`、进程清理状态 `cleanup`，以及下文所列的业务字段 `data`。Bash 非零退出仍返回 `Completed`，需检查 `data.exitCode`。超时返回 `TimedOut` 和已捕获输出。执行层拒绝或失败时，`isError` 为真，错误文本带分类，可以从 `_meta["minimcp/outcome"]` 和 `_meta["minimcp/cleanup"]` 读取分类与清理状态。已经分配调用 ID 的错误还会带上 `_meta["minimcp/callId"]`。客户端可能把工具错误包装成异常，请单独保留同批其他调用的结果。若已产生补丁记录，`_meta["minimcp/patch"]` 可用于核对变更 ID、文件状态与清单验证结果。
 
 每个运行实例最多保留 128 个工作会话，连续空闲 30 分钟后失效。服务重启后旧句柄全部失效。缺少或错配标识会被拒绝。遇到身份或工作区变化时先核对目标，再重新建立会话。写入结果不确定时先检查文件与原恢复目录，避免重复提交。
 

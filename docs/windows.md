@@ -72,9 +72,11 @@ Expand-Archive -LiteralPath $archive -DestinationPath C:\MiniMcp
 
    如果配置文件不在 `%LOCALAPPDATA%\MiniMcp\settings.json`，在命令后追加 `--config C:\path\to\settings.json`。
 
+   用管理页时，在本机浏览器打开 `http://127.0.0.1:8765`，输入终端的 `Management access code`。在概览点击「启动服务」，再按[使用指南](usage.md)连接客户端。
+
 ### 方式 B：从源码构建与发布
 
-在仓库根目录执行：
+先按[源码构建指南](architecture.md)检出同级的 `formlight-execution`，再在 `formlight-minimcp` 根目录运行。发布包用户无需准备这两个仓库。
 
 ```powershell
 dotnet restore MiniMcp.slnx
@@ -88,7 +90,7 @@ dotnet run --project src/MiniMcp.Cli --no-build -- check --config C:\path\to\set
 dotnet run --project src/MiniMcp.Cli --no-build -- run --config C:\path\to\settings.json
 ```
 
-在仓库根目录打开 Git Bash，运行与 CI 相同的自包含发布脚本。第二个参数指定尚不存在的输出目录，完成后取其中的 `stage/`，包含 `app/` 和 `LICENSE`。
+在仓库根目录打开 Git Bash，运行与 CI 相同的自包含发布脚本。第二个参数指定尚不存在的输出目录，完成后取其中的 `stage/`，包含 `app/`、`LICENSE` 和 `Formlight.Execution.LICENSE`。
 
 ```bash
 bash eng/publish-self-contained.sh win-x64 artifacts/windows-sc
@@ -126,4 +128,4 @@ dotnet run --project tests/MiniMcp.ProtocolChecks --no-build
 pwsh -NoProfile -File ./tests/browser-check.ps1
 ```
 
-更多测试组和浏览器场景参数见[测试清单](../tests/README.md)；常见端口冲突、Git Bash 查找或认证问题见[排错指南](troubleshooting.md)。
+更多测试组和浏览器场景参数见[测试清单](testing.md)；常见端口冲突、Git Bash 查找或认证问题见[排错指南](troubleshooting.md)。

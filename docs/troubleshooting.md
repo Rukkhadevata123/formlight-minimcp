@@ -2,6 +2,7 @@
 
 ## 1. 配置校验或启动失败
 
+- **源码构建找不到 `Formlight.Execution.csproj`**。按[构建指南](architecture.md)核对两个同级目录和 CI 指定的提交。安装发布包不需要检出源码。
 - **提示缺少 .NET 或 ASP.NET Core**。框架依赖版用 `dotnet --list-runtimes` 核对 `Microsoft.NETCore.App` 和 `Microsoft.AspNetCore.App`。也可以改用文件名带 `-self-contained` 的包，完整解压到新目录，从 `app/` 启动。若使用计划任务或 systemd，记得同步更新启动路径。详见 [Windows](windows.md) 和 [Linux](linux.md) 部署指南。
 - **先运行配置检查**：执行 `minimcp check --config <settings.json>`（或在管理页**设置**点击**检查草稿与本机依赖**）。
 - **v3 Schema 与严格 JSON**：`settings.json` 必须显式包含 `"schemaVersion": 3`，单文件不超过 64 KiB，字段名与 `authentication.mode`（`Local` / `CloudflareAccess`）区分大小写，拒绝未知字段、重复键和错误类型。
@@ -18,7 +19,7 @@
 
 ## 2. 端口占用、启动失败与残留资源清理
 
-- **工作区已被占用**。检查同一账号下的其他运行实例和上一次 Bash 留下的进程。先核对未决记录和磁盘状态，再尝试接管。
+- **工作区已被占用（`Another writer owns workspace`）**。检查 Agent Web、MiniMcp CLI、管理页里启动的 MCP 以及上一次 Bash 留下的进程。核对未决记录和磁盘状态。停止占用目录的宿主后再接管，或使用独立 worktree。切换端口不会释放目录。
 - **端口已被占用**：如果终端里已用 CLI 启动了同一配置，或其他程序占用了配置端口，启动会失败。请先退出占用端口的进程，或在**设置**页更换监听端口后保存。
 - **在网页管理端快速定位原因**：
   1. 启动失败时，页面会留在**概览**并展开**故障详情**面板，直接显示错误信息和本次失败会话的最近日志。

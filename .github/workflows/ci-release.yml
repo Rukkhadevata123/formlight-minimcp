@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Rukkhadevata123/formlight-execution
-          ref: cb6f6b449629c441b079ec4b5a8b1c73a7f73c6b
+          ref: 327a093a642b6d11fa2a68272b8f18cf30c4b2f6
           path: formlight-execution
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -57,6 +57,22 @@ jobs:
           dotnet format style MiniMcp.slnx --no-restore --verify-no-changes --severity warn
       - name: Run protocol and runtime checks
         run: dotnet run --project tests/MiniMcp.ProtocolChecks -c Release --no-build
+      - name: Check sample configurations
+        if: runner.os == 'Linux'
+        run: |
+          for example in examples/settings.{local,multi,cloudflare}.json; do
+            jq -e '
+              .schemaVersion == 3 and (has("projectRoot") | not)
+              and (.projects | type == "array" and length > 0)
+              and all(.projects[];
+                (.id | type == "string" and length > 0)
+                and (.workspaces | type == "array" and length > 0)
+                and all(.workspaces[];
+                  (.id | type == "string" and length > 0)
+                  and (.root | type == "string" and length > 0)))
+            ' "$example"
+          done
+          jq -e '[.projects[].id] == ["notes", "handbook"]' examples/settings.multi.json
       - name: Verify ownership and recovery against v2.0.1
         run: bash eng/check-previous.sh
 
@@ -87,7 +103,8 @@ jobs:
             curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$url/sign-in" -o sign-in.html
             grep -Eq 'href="[^"]+\.css"' sign-in.html
             grep -Eq 'src="[^"]+\.js"' sign-in.html
-            grep -oE '(href|src)="[^"]+\.(css|js)"' sign-in.html | cut -d '"' -f 2 |
+            grep -Eq 'href="[^"]+\.svg"' sign-in.html
+            grep -oE '(href|src)="[^"]+\.(css|js|svg)"' sign-in.html | cut -d '"' -f 2 |
               while IFS= read -r asset; do
                 status=$(curl -fsS -o /dev/null -w '%{http_code}' "$url/${asset#/}")
                 test "$status" = 200

@@ -78,9 +78,11 @@ awk -v file="$archive" '$2 == file' SHA256SUMS | sha256sum --check - &&
    "$HOME/minimcp/app/MiniMcp.Web" --port 8765
    ```
 
-   管理页仅监听 `127.0.0.1:8765`，在浏览器打开并输入终端输出的 `Management access code`。如果部署在无桌面环境的 Linux 主机上，可通过本机 SSH 端口转发（例如 `ssh -L 8765:127.0.0.1:8765 user@host`）在本地电脑浏览器中安全访问管理页；切勿将管理端口暴露给公网或 Cloudflare Tunnel。
+   管理页仅监听 `127.0.0.1:8765`，在浏览器打开并输入终端输出的 `Management access code`。在概览点击「启动服务」，再按[使用指南](usage.md)连接客户端。如果部署在无桌面环境的 Linux 主机上，可通过本机 SSH 端口转发（例如 `ssh -L 8765:127.0.0.1:8765 user@host`）在本地电脑浏览器中安全访问管理页；切勿将管理端口暴露给公网或 Cloudflare Tunnel。
 
 ### 方式 B：从源码构建与发布
+
+先按[源码构建指南](architecture.md)检出同级的 `formlight-execution`，再在 `formlight-minimcp` 根目录运行。发布包用户无需准备这两个仓库。
 
 ```bash
 dotnet restore MiniMcp.slnx
@@ -94,7 +96,7 @@ dotnet run --project src/MiniMcp.Cli --no-build -- run --config "$HOME/.config/m
 dotnet run --project src/MiniMcp.Web --no-build -- --config "$HOME/.config/minimcp/settings.json" --port 8765
 ```
 
-在仓库根目录运行与 CI 相同的自包含发布脚本。第二个参数指定尚不存在的输出目录，完成后取其中的 `stage/`，包含 `app/` 和 `LICENSE`。
+在仓库根目录运行与 CI 相同的自包含发布脚本。第二个参数指定尚不存在的输出目录，完成后取其中的 `stage/`，包含 `app/`、`LICENSE` 和 `Formlight.Execution.LICENSE`。
 
 ```bash
 bash eng/publish-self-contained.sh linux-x64 artifacts/linux-sc
@@ -158,4 +160,4 @@ dotnet build MiniMcp.slnx
 dotnet run --project tests/MiniMcp.ProtocolChecks --no-build
 ```
 
-各测试组详情见[测试清单](../tests/README.md)。
+各测试组详情见[测试清单](testing.md)。

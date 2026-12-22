@@ -2,6 +2,8 @@
 
 MiniMcp 使用一份 v3 JSON 文件 `settings.json` 保存项目和工作区清单、监听端口、认证方式、受管隧道、Bash 路径与恢复目录。CLI 与 Blazor 管理页共用同一套读取、校验和保存逻辑。
 
+[三个示例](../examples/)均可作为起点。先改 `root` 和凭据路径，再运行 `minimcp check --config PATH`。使用 Agent CLI 连接本机服务时，`--minimcp-config` 指向这里的 `Local` 配置。模型与 API Key 由 Agent 单独保存。
+
 ## 默认文件位置
 
 省略 `--config` 时，MiniMcp 按当前系统用户定位默认配置与恢复目录：
@@ -78,7 +80,7 @@ MiniMcp 使用一份 v3 JSON 文件 `settings.json` 保存项目和工作区清�
         { "id": "webui", "root": "./minimcp-webui" }
       ]
     },
-    { "id": "folio", "workspaces": [{ "id": "main", "root": "./formlight-folio" }] }
+    { "id": "agent", "workspaces": [{ "id": "main", "root": "./formlight-agent" }] }
   ],
   "port": 8000,
   "authentication": { "mode": "Local" }
@@ -89,7 +91,7 @@ MiniMcp 使用一份 v3 JSON 文件 `settings.json` 保存项目和工作区清�
 
 管理页为自己创建的工作区在配置文件旁写入 `.minimcp-worktree-<编号>.json`，并将对应编号写入 Git 关联工作区的管理目录。它们用于核对来源和实际目录身份。配置下载不包含这些文件。手工登记、凭据缺失、目录被替换或归属不匹配时，管理页不会移除磁盘目录。
 
-在两个对话中分别选择 `minimcp/webui` 和 `folio/main`，每个对话独立打开工作会话。所有项目共用认证、Bash 程序、恢复目录和配额。每个通过认证的客户端都可访问清单里的全部项目。
+在两个对话中分别选择 `minimcp/webui` 和 `agent/main`，每个对话独立打开工作会话。所有项目共用认证、Bash 程序、恢复目录和配额。每个通过认证的客户端都可访问清单里的全部项目。
 
 ### JSON 严格校验规则
 

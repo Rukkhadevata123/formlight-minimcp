@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <ProjectReference Include="../MiniMcp.Runtime/MiniMcp.Runtime.csproj" />
-    <Content Include="../../site/static/avatar.svg" Link="wwwroot/minimcp.svg" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="MiniMcp.ProtocolChecks" />
   </ItemGroup>
 </Project>
