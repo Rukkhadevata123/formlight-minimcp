@@ -57,14 +57,20 @@ internal static class PatchChecks
         Assert(forward.Contains("original", StringComparison.Ordinal) && forward.Contains("edited", StringComparison.Ordinal)
             && forward.Contains("CRLF", StringComparison.Ordinal), "Complete diff contains original and edited lines and endings.");
         Assert(preview.GetProperty("changes").GetArrayLength() == 4, "All four operations are visible.");
-        Assert(!preview.TryGetProperty("risk", out _) && !preview.TryGetProperty("decision", out _), "Result uses the three-tool contract.");
+        Assert(!preview.TryGetProperty("risk", out _) && !preview.TryGetProperty("decision", out _), "Preview does not imply approval.");
         Assert(!File.Exists(added) && File.Exists(empty) && File.Exists(rename), "Dry run preserves project entries.");
         Assert((await session.ListAsync(token)).IsEmpty && !Directory.Exists(configuration.RecoveryDirectory), "Preview does not create history.");
 
         var revision = preview.GetProperty("revision").GetString()!;
+        var other = await McpSession.OpenAsync(client.Client, token);
+        var crossed = await other.CallAsync("apply_patch", new() { ["patch"] = Batch, ["expected_revision"] = revision }, token);
+        Assert(IsConflict(crossed), "A different session cannot commit this preview.");
+        _ = await other.CloseAsync(token);
+        Assert((await CallAsync(Batch, dryRun: true, expected: revision)).IsError == true,
+            "A preview cannot carry a write precondition.");
         await File.WriteAllTextAsync(empty, "changed since preview", token);
         var staleWrite = await CallAsync(Batch, expected: revision);
-        Assert(staleWrite.IsError == true && staleWrite.Meta?["minimcp/outcome"]?.GetValue<string>() == "Conflict" &&
+        Assert(IsConflict(staleWrite) &&
             await File.ReadAllTextAsync(empty, token) == "changed since preview" && !File.Exists(added) &&
             !Directory.Exists(configuration.RecoveryDirectory), "A stale deletion must reject the whole batch before recording.");
         await File.WriteAllBytesAsync(empty, [], token);
@@ -138,7 +144,12 @@ internal static class PatchChecks
             && catalog.Single(row => row.ChangeId == changeId).State == "Committed",
             "One incomplete record can be listed alongside healthy records.");
 
-        async Task<CallToolResult> CallAsync(string patch, bool dryRun = false, string? expected = null)
+        static bool IsConflict(CallToolResult result)
+        {
+            return result.IsError == true && result.Meta?["minimcp/outcome"]?.GetValue<string>() == "Conflict";
+        }
+
+        Task<CallToolResult> CallAsync(string patch, bool dryRun = false, string? expected = null)
         {
             var args = new Dictionary<string, object?>
             {
@@ -147,7 +158,7 @@ internal static class PatchChecks
             };
             if (expected is not null)
                 args["expected_revision"] = expected;
-            return await client.CallAsync("apply_patch", args, token);
+            return client.CallAsync("apply_patch", args, token);
         }
     }
 

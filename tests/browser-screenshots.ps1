@@ -84,8 +84,7 @@ function Save-DocumentationScreenshots($Tab, [string]$RunId) {
 +  "autosave": true
 *** End Patch
 '@).ReplaceLineEndings("`n")
-    $null = Invoke-McpTool apply_patch @{patch=$patch;dry_run=$true}
-    $change = (Invoke-McpTool apply_patch @{patch=$patch}).commit.changeId
+    $change = (Submit-ReviewedPatch $patch).commit.changeId
     $null = Wait-Page $Tab "document.querySelector('.session-call a')?.href.includes('$change') && document.querySelectorAll('.session-row').length===2" 'two active projects and recorded patch'
     Save-ConsolePage $Tab overview
     Save-ConsolePage $Tab overview-dark dark

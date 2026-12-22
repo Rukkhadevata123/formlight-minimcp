@@ -23,7 +23,7 @@ dotnet run --project tests/MiniMcp.ProtocolChecks -c Release --no-build -- --fil
 | `mcp_sessions` | 跨项目和双 worktree 同端点并行、参数清单、身份及对话错配、旧调用拒绝、C# 与 SDK 结果对照、双客户端并发、换客户端续用和同名工作区换目录后重启失效 |
 | `bash` | Git 与文本搜索、工作目录校验、双流截断、超时、客户端取消、停服及子进程组 / Job Object 清理 |
 | `configuration` | v3 路径与凭据边界、ID 和目录冲突、Git 归属与无效 worktree、旧格式拒绝、修订冲突、不同端口下的写入互斥 |
-| `apply_patch` | SDK 补丁预演与提交、UTF-8 BOM / 行尾 / Linux 权限字节核对、移动与删除，以及恢复前文件或备份变化检测 |
+| `apply_patch` | SDK 预演、跨会话误用、删除前外部改动导致整批冲突且无记录、重新预演后提交、BOM 和行尾、Linux 权限、移动、删除与恢复前文件或备份变化检测 |
 | `access` | 本地签名的 Cloudflare Access JWT 断言、JWKS 公钥校验、错误凭据拒绝与管理路由隔离 |
 | `tunnel` | 受管隧道进程的独立启停、大输出、意外退出、手动重试及停服清理，核对两条输出管道的诊断级别、去重、脱敏及运行 ID，验证隧道故障不影响本机 MCP 监听器 |
 | `management` | 管理宿主的启动取消、残留资源清理、过期 `RunId` 防误操作及 100 条日志缓存保留顺序。用 SDK 客户端核对会话快照、身份拒绝、排队和运行中取消、重启后旧调用拒绝、补丁记录关联及导出脱敏 |

@@ -222,6 +222,12 @@ function Invoke-McpTool([string]$Name, [hashtable]$Arguments, [switch]$ExpectErr
     return $result.result.structuredContent
 }
 
+function Submit-ReviewedPatch([string]$Patch) {
+    $preview = Invoke-McpTool 'apply_patch' @{ patch = $Patch; dry_run = $true }
+    Assert-Check (![string]::IsNullOrEmpty($preview.revision)) 'Missing patch revision.'
+    return Invoke-McpTool 'apply_patch' @{ patch = $Patch; expected_revision = $preview.revision }
+}
+
 function Open-McpWorkSession([string]$ProjectId = 'default', [string]$WorkspaceId = 'main') {
     $script:workSession = Invoke-McpTool open_session @{ project_id=$ProjectId; workspace_id=$WorkspaceId }
     Assert-Check ($script:workSession.session_id -and $script:workSession.project_id -ceq $ProjectId -and $script:workSession.workspace_id -ceq $WorkspaceId) 'Expected a bound workspace session.'

@@ -205,8 +205,7 @@ Write-Output 'PASS management stays active after stop; restarting creates a new 
 
 $null = Invoke-McpTool 'bash' @{ command = 'printf private-command-output; exit 7' }
 $patch = "*** Begin Patch`n*** Add File: private-path.txt`n+private-patch-content`n*** End Patch"
-$null = Invoke-McpTool 'apply_patch' @{ patch = $patch; dry_run = $true }
-$applied = Invoke-McpTool 'apply_patch' @{ patch = $patch }
+$applied = Submit-ReviewedPatch $patch
 $null = Invoke-McpTool 'read_file' @{ path = 'private-missing-file' } -ExpectError
 $null = Invoke-Cdp $c.Socket 'Page.navigate' @{ url = "$webUrl/logs?runId=$newRunId" }
 $export = Wait-Page $c 'document.querySelector("a[download]") && decodeURIComponent(document.querySelector("a[download]").href.split(",")[1])' 'run log export'

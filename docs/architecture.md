@@ -9,7 +9,7 @@ CLI 和 Blazor 管理页都通过 `MiniMcp.Runtime` 启动服务，直接在进�
 ```sh
 git clone https://github.com/Rukkhadevata123/formlight-minimcp.git
 git clone https://github.com/Rukkhadevata123/formlight-execution.git
-git -C formlight-execution checkout --detach 327a093a642b6d11fa2a68272b8f18cf30c4b2f6
+git -C formlight-execution checkout --detach b0b52578311fc38363cc7fb140a6501b799b5816
 cd formlight-minimcp
 dotnet build MiniMcp.slnx -c Release
 dotnet run --project tests/MiniMcp.ProtocolChecks -c Release --no-build -- --filter mcp_sessions
@@ -32,13 +32,15 @@ dotnet run --project src/MiniMcp.Web -c Release --no-build -- --config /path/to/
 
 ## 两个产品同时使用一个项目
 
-MiniMcp 运行时会申请清单里所有工作区的写入权。Agent Web 也会在启动时申请已选目录。一个目录被占用时，选择以下方法之一。
+MiniMcp 运行时会申请清单里所有工作区的写入权。Agent Web 在执行时按需申请工作区。一个目录被占用时，选择以下方法之一。
 
 - 保持 MiniMcp 运行，让 Agent CLI 通过 `--minimcp-config` 使用它的 `Local` 端点。
 - 让两个宿主各管一个 worktree。只给各自的宿主登记需要的目录。
 - 在概览停止 MCP，确认清理完成后再从 Agent 打开该目录。关闭单个会话不会释放服务持有的目录。
 
 两者各自管理配置、凭据和历史。查找补丁时使用原宿主的恢复目录。遇到不确定的写入，先核对[恢复记录](security.md)和实际文件。
+
+MiniMcp 2.2.0 的 [`apply_patch`](usage.md#apply_patch) 在预演时返回执行库生成的版本，在写入时转交可选的 `expected_revision`。Agent 另外为模型维护当轮一次性的 `preview_id`，由适配器传递实际版本。它的 `commit_patch` 属于 Agent 工具集，MiniMcp 客户端仍然只需调用 `apply_patch`。
 
 ## 实现参考
 

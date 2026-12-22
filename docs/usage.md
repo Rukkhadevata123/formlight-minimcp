@@ -208,7 +208,23 @@ minimcp run [--config <path>]
 | 参数 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `patch` | string | 必填 | 以 `*** Begin Patch` 开头、`*** End Patch` 结尾的补丁文本。 |
-| `dry_run` | bool | `false` | `true` 仅生成完整预览 diff 与统计，不写入磁盘；`false` 执行备份并提交。 |
+| `dry_run` | bool | `false` | `true` 生成完整差异、统计和版本标识，不写入磁盘。`false` 执行备份并提交。 |
+| `expected_revision` | string | 省略 | 提交时传回同一工作会话预演得到的 `data.revision`。预演时不要传。省略时按当前文件执行。 |
+
+**按预演结果提交。** 在 2.2.0 及以上版本，两次调用使用相同的项目、工作区、会话和补丁正文。以下示例中 `call` 返回工具的 `structuredContent`，遇到工具错误立即停止。
+
+```js
+const args = { project_id, workspace_id, session_id, patch };
+const preview = await call("apply_patch", { ...args, dry_run: true });
+if (!preview.data.revision) throw new Error("请先升级 MiniMcp 并重新预演");
+// 在此检查 preview.data.diff，确认后再提交。
+const result = await call("apply_patch", {
+  ...args, expected_revision: preview.data.revision
+});
+console.log(result.data.commit.changeId);
+```
+
+预演不会锁住文件。收到 `Conflict` 时先读回文件，检查修改来源，必要时更新补丁并重新预演。不要删掉版本参数来重试。旧版 2.1.0 不返回版本，要求核对预演的客户端应停止写入。
 
 下面的补丁会新增 `Greeting.cs`，并将 `README.md` 中唯一一行“旧内容”改为“新内容”。同一批次也支持使用 `*** Move to:` 移动文件或使用 `*** Delete File:` 删除文件。
 
@@ -226,7 +242,7 @@ minimcp run [--config <path>]
 *** End Patch
 ```
 
-规则与上限：
+### 补丁限制与回执
 
 - 单批补丁文本上限 **1 MiB**（UTF-8），最多 **64 个文件操作**；每个文件单文件上限 **256 KiB**；单批内每个路径只能被触及一次（链式移动需拆分为多次调用）。
 - 完整 review diff 上限 **256 KiB**（UTF-8）；超出预览或计算预算时会拒绝并提示拆分补丁。
