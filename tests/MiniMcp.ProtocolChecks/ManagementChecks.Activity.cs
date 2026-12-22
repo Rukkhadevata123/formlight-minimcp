@@ -1,16 +1,13 @@
 using System.Text.Json;
-using MiniMcp;
 using MiniMcp.Configuration;
 using Formlight.Execution;
-using MiniMcp.Web;
 using static Check;
 
 internal static partial class ManagementChecks
 {
     internal static async Task CheckActivityAsync(ConfigurationStore store, string file, string credential, CancellationToken token)
     {
-        await using var controller = new RuntimeController(store, file, Path.GetDirectoryName(file)!, new HostLifetime(token),
-            (config, ct, id, writeLog) => McpRuntime.StartAsync(config, 0, ct, id, writeLog: writeLog));
+        await using var controller = CreateController(store, file, Path.GetDirectoryName(file)!, token);
         using var http = CreateLoopbackClient();
         http.DefaultRequestHeaders.Authorization = new("Bearer", credential);
         await controller.StartRunAsync(null);

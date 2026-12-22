@@ -143,8 +143,7 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
                 return;
             }
 
-            Publish(_snapshot with { Status = RuntimeStatus.Stopping }, "正在停止 MCP 以应用已保存配置。");
-            await ReleaseRunAsync("MCP 已停止。");
+            await StopUnderLockAsync("正在停止 MCP 以应用已保存配置。");
             if (_snapshot.Status == RuntimeStatus.Stopped && !lifetime.ApplicationStopping.IsCancellationRequested)
                 await StartUnderLockAsync();
         }
@@ -185,8 +184,7 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
         {
             if (lifetime.ApplicationStopping.IsCancellationRequested || _resources is null || !_snapshot.CanStop || _snapshot.RunId != runId)
                 return;
-            Publish(_snapshot with { Status = RuntimeStatus.Stopping }, "正在停止 MCP 并清理本次运行。");
-            await ReleaseRunAsync("MCP 已停止。");
+            await StopUnderLockAsync("正在停止 MCP 并清理本次运行。");
         }
         finally
         {
@@ -194,13 +192,25 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
         }
     }
 
+    private Task StopUnderLockAsync(string message)
+    {
+        Publish(_snapshot with { Status = RuntimeStatus.Stopping }, message);
+        return ReleaseRunAsync("MCP 已停止。");
+    }
+
+    // A failed disposal must leave the same resource owner available for cleanup retry.
+    private async ValueTask DisposeResourcesAsync()
+    {
+        if (_resources is not null)
+            await _resources.DisposeAsync();
+        _resources = null;
+    }
+
     private async Task ReleaseRunAsync(string message)
     {
         try
         {
-            if (_resources is not null)
-                await _resources.DisposeAsync();
-            _resources = null;
+            await DisposeResourcesAsync();
             _activeDocument = null;
             Publish(new(RuntimeStatus.Stopped, _snapshot.RunId), message);
         }
@@ -215,9 +225,7 @@ internal sealed partial class RuntimeController(ConfigurationStore store, string
         await _commands.WaitAsync();
         try
         {
-            if (_resources is not null)
-                await _resources.DisposeAsync();
-            _resources = null;
+            await DisposeResourcesAsync();
         }
         finally
         {

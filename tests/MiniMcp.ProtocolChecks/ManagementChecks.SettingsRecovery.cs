@@ -1,4 +1,3 @@
-using MiniMcp;
 using MiniMcp.Configuration;
 using Formlight.Execution.Recovery;
 using Formlight.Execution.Processes;
@@ -11,8 +10,7 @@ internal static partial class ManagementChecks
     internal static async Task CheckSettingsRecoveryAsync(ConfigurationStore store, string file, DirectoryInfo fixture, CancellationToken token)
     {
         var directory = Path.GetDirectoryName(file)!;
-        await using var controller = new RuntimeController(store, file, directory, new HostLifetime(token),
-            (config, ct, id, writeLog) => McpRuntime.StartAsync(config, 0, ct, id, writeLog: writeLog));
+        await using var controller = CreateController(store, file, directory, token);
         var original = await controller.OpenDraftAsync(file, token);
         var secondProject = fixture.CreateSubdirectory("project B").FullName;
         var otherFile = Path.Combine(directory, "another.json");

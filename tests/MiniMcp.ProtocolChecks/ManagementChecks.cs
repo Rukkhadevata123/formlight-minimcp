@@ -9,6 +9,13 @@ using static Check;
 
 internal static partial class ManagementChecks
 {
+    private static RuntimeController CreateController(ConfigurationStore store, string file, string workingDirectory,
+        CancellationToken token)
+    {
+        return new RuntimeController(store, file, workingDirectory, new HostLifetime(token),
+            (config, ct, id, log) => McpRuntime.StartAsync(config, 0, ct, id, writeLog: log));
+    }
+
     // Only the browser fixture uses the configured port. The protocol suite uses OS-assigned ports.
     internal static Task<int> RunBrowserHostAsync(string[] args)
     {

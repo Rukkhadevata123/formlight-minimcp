@@ -1,4 +1,3 @@
-using MiniMcp;
 using MiniMcp.Configuration;
 using Formlight.Execution;
 using MiniMcp.Services.Workspace;
@@ -15,8 +14,7 @@ internal static partial class ManagementChecks
         var draft = await store.ReadSettingsAsync(settings, fixture.FullName, token);
         var project = new ProjectSettings("repo", [new("first", roots.FirstRoot), new("second", roots.SecondRoot)]);
         await store.SaveSettingsAsync(draft with { Settings = draft.Settings with { Projects = [project] } }, token);
-        await using var controller = new RuntimeController(store, settings, fixture.FullName, new HostLifetime(token),
-            (config, ct, id, log) => McpRuntime.StartAsync(config, 0, ct, id, writeLog: log));
+        await using var controller = CreateController(store, settings, fixture.FullName, token);
         var source = new WorkspaceKey("repo", "first");
         var key = new WorkspaceKey("repo", "docs");
         var path = Path.Combine(fixture.FullName, "新 worktree");
