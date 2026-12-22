@@ -61,8 +61,16 @@ internal static class PatchChecks
         Assert(!File.Exists(added) && File.Exists(empty) && File.Exists(rename), "Dry run preserves project entries.");
         Assert((await session.ListAsync(token)).IsEmpty && !Directory.Exists(configuration.RecoveryDirectory), "Preview does not create history.");
 
+        var revision = preview.GetProperty("revision").GetString()!;
+        await File.WriteAllTextAsync(empty, "changed since preview", token);
+        var staleWrite = await CallAsync(Batch, expected: revision);
+        Assert(staleWrite.IsError == true && staleWrite.Meta?["minimcp/outcome"]?.GetValue<string>() == "Conflict" &&
+            await File.ReadAllTextAsync(empty, token) == "changed since preview" && !File.Exists(added) &&
+            !Directory.Exists(configuration.RecoveryDirectory), "A stale deletion must reject the whole batch before recording.");
+        await File.WriteAllBytesAsync(empty, [], token);
+        var reviewed = McpSession.Data(await CallAsync(Batch, dryRun: true));
         await CheckQueuedCancellationAsync(client, runtime, root, token);
-        var applied = McpSession.Data(await CallAsync(Batch));
+        var applied = McpSession.Data(await CallAsync(Batch, expected: reviewed.GetProperty("revision").GetString()));
         Assert(!File.Exists(Path.Combine(root, "queued.txt")) && (await session.ListAsync(token)).Length == 1,
             "Cancelling a patch queued behind Bash created neither a file nor a record.");
         var commit = applied.GetProperty("commit");
@@ -130,13 +138,16 @@ internal static class PatchChecks
             && catalog.Single(row => row.ChangeId == changeId).State == "Committed",
             "One incomplete record can be listed alongside healthy records.");
 
-        async Task<CallToolResult> CallAsync(string patch, bool dryRun = false)
+        async Task<CallToolResult> CallAsync(string patch, bool dryRun = false, string? expected = null)
         {
-            return await client.CallAsync("apply_patch", new Dictionary<string, object?>
+            var args = new Dictionary<string, object?>
             {
                 ["patch"] = patch,
                 ["dry_run"] = dryRun
-            }, token);
+            };
+            if (expected is not null)
+                args["expected_revision"] = expected;
+            return await client.CallAsync("apply_patch", args, token);
         }
     }
 

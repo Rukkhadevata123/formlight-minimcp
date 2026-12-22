@@ -55,11 +55,13 @@ internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfigurat
         OutputSchemaType = typeof(ToolOutput<PatchApplyResult>))]
     [Description(Binding + "Apply a *** Begin Patch / *** End Patch batch with Add File, Update File, Move to or Delete File headers. "
         + "Use relative paths and exact @@ context. dry_run=true returns a review diff without writing. "
+        + "Pass data.revision as expected_revision on write to reject changes since preview in this session. "
         + "Actual writes save backups and return a change ID. Do not retry uncertain writes without checking the record.")]
     public Task<CallToolResult> ApplyPatch(string project_id, string workspace_id, string session_id, string patch,
-        ToolRequest request, CancellationToken token, bool dry_run = false)
+        ToolRequest request, CancellationToken token, bool dry_run = false, string? expected_revision = null)
     {
-        return ExecuteAsync(request, project_id, workspace_id, session_id, session => session.ApplyPatch(patch, dry_run, token));
+        return ExecuteAsync(request, project_id, workspace_id, session_id,
+            session => session.ApplyPatch(patch, dry_run, token, expected_revision));
     }
 
     [McpServerTool(Name = "bash", ReadOnly = false, Destructive = true, OpenWorld = true, UseStructuredContent = true,

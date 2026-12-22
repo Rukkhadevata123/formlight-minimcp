@@ -43,7 +43,7 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
             {
                 "read_file" => ["start_line", "end_line"],
                 "bash" => ["workdir", "timeout_seconds"],
-                "apply_patch" => ["dry_run"],
+                "apply_patch" => ["dry_run", "expected_revision"],
                 _ => []
             };
             var properties = schema.TryGetProperty("properties", out var fields)

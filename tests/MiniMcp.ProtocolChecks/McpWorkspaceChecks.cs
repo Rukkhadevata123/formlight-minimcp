@@ -269,10 +269,13 @@ internal static class McpWorkspaceChecks
             Assert(input.Value!.File == await ReadAsync(session, "target.txt", token), "Both clients read identical input.");
             var preview = await local.ApplyPatch(patch, true, token).Completion;
             var remotePreview = await session.CallAsync("apply_patch", new() { ["patch"] = patch, ["dry_run"] = true }, token);
-            Assert(JsonElement.DeepEquals(McpSession.Data(remotePreview),
-                JsonSerializer.SerializeToElement(preview.Value, JsonSerializerOptions.Web)), "Both clients review the same patch.");
+            var revision = McpSession.Data(remotePreview).GetProperty("revision").GetString();
+            Assert(revision is { Length: 64 } && preview.Value?.Revision is { Length: 64 } localRevision &&
+                revision != localRevision && JsonElement.DeepEquals(McpSession.Data(remotePreview),
+                    JsonSerializer.SerializeToElement(preview.Value with { Revision = revision }, JsonSerializerOptions.Web)),
+                "Both clients review identical changes under separate session revisions.");
             var receipt = await EditAndTestAsync(local, workspace == First, token);
-            var applied = await session.CallAsync("apply_patch", new() { ["patch"] = patch }, token);
+            var applied = await session.CallAsync("apply_patch", new() { ["patch"] = patch, ["expected_revision"] = revision }, token);
             var commit = McpSession.Data(applied).GetProperty("commit");
             var history = await runtime.RecoveryFor(new(Repo.Value, workspace.Value)).ListAsync(token);
             Assert(history.Single().ChangeId == commit.GetProperty("changeId").GetGuid(),
