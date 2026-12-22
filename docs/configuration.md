@@ -2,7 +2,15 @@
 
 MiniMcp 使用一份 v3 JSON 文件 `settings.json` 保存项目和工作区清单、监听端口、认证方式、受管隧道、Bash 路径与恢复目录。CLI 与 Blazor 管理页共用同一套读取、校验和保存逻辑。
 
-[三个示例](../examples/)均可作为起点。先改 `root` 和凭据路径，再运行 `minimcp check --config PATH`。使用 Agent CLI 连接本机服务时，`--minimcp-config` 指向这里的 `Local` 配置。模型与 API Key 由 Agent 单独保存。
+先选一份示例，修改工作区路径和认证设置，再运行 `minimcp check --config PATH`。检查输出中的每个目录和分支，确认正确后再启动服务。
+
+| 使用场景 | 配置示例 | 打开的工作区 |
+| --- | --- | --- |
+| 本机客户端首次连接 | [settings.local.json](../examples/settings.local.json) | `default/main` |
+| 两个对话分别处理不同项目 | [settings.multi.json](../examples/settings.multi.json) | `notes/main` 和 `handbook/main` |
+| 从远程客户端连接 | [settings.cloudflare.json](../examples/settings.cloudflare.json) | 按[远程接入指南](cloudflare.md)配置身份验证与隧道 |
+
+使用 Agent CLI 连接本机服务时，`--minimcp-config` 指向这里的 `Local` 配置。模型与 API Key 由 Agent 单独保存。
 
 ## 默认文件位置
 
@@ -17,13 +25,9 @@ MiniMcp 使用一份 v3 JSON 文件 `settings.json` 保存项目和工作区清�
 - 传入 `--config <path>` 可选用任意位置的配置文件；`--config` 本身若是相对路径，按启动命令时的**当前工作目录**解析。
 - `settings.json` 内部填写的所有相对路径，均按 **`settings.json` 所在目录**解析。JSON 不展开 `~`、环境变量或 shell 表达式；Windows 路径中的反斜杠需转义为 `\\`，或直接使用正斜杠 `/`。
 
-## 从 v2 改写单项目配置
-
-先保留旧文件副本，将 `schemaVersion` 改为 `3`，删除顶层 `projectRoot`，将原目录写到下面示例的 `projects[0].workspaces[0].root`。端口、认证、隧道、Bash 和恢复目录沿用原值。若另存到不同目录，请重新核对相对路径和本机凭据位置。程序拒绝直接加载旧文件，不自动迁移。恢复清单仍单独使用格式 2。
-
 ## v3 配置结构与字段
 
-可下载[本机单项目配置](../examples/settings.local.json)、[本机双项目配置](../examples/settings.multi.json)或 [Cloudflare 远程配置](../examples/settings.cloudflare.json)。双项目示例与管理页截图使用相同的 `notes/main` 和 `handbook/main`，各自指向已有目录。将两个 `root` 改为本机路径，按[使用指南](usage.md)检查每个会话的目标。
+每个项目至少登记一个已有工作区。即使只使用一个目录，也把路径写在 `projects[].workspaces[].root`。客户端通过项目和工作区 ID 选择目标，详见[会话调用示例](usage.md)。
 
 ```json
 {

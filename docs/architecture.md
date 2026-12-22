@@ -1,6 +1,6 @@
 # 从源码构建与跟踪请求
 
-安装发布包可以直接看 [Windows](windows.md) 或 [Linux](linux.md) 指南。以下步骤面向当前源码。v2.0.1 发布于执行库拆分之前，使用该版本时无需补装程序集。
+CLI 和 Blazor 管理页都通过 `MiniMcp.Runtime` 启动服务，直接在进程内调用 `Formlight.Execution`。安装发布包可直接看 [Windows](windows.md) 或 [Linux](linux.md) 指南。
 
 ## 准备同级目录
 

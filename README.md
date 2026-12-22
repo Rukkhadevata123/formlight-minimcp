@@ -1,12 +1,14 @@
 # MiniMcp
 
-用一个 MCP 连接同时处理多个本地项目。每个对话独立选择工作区，服务按目录协调 Bash 和补丁写入。需要在同一个仓库并行改代码时，可以在管理页创建独立的 Git worktree。
+MiniMcp 是运行在 Windows 和 Linux 上的 MCP 服务器。用一个连接，多个对话就能分别读取本地项目、运行命令和修改文件。你可以在本机管理页查看每个对话正在操作的目录、取消命令、审阅和恢复补丁。
+
+不同工作区可以并行执行。同一个目录里的 Bash 和补丁会排队，读取文件仍然可用。要在同一仓库并行改代码，可以在管理页为不同任务创建独立的 Git worktree。
 
 [Windows 安装](docs/windows.md) · [Linux 安装](docs/linux.md) · [接入客户端](docs/usage.md) · [远程接入](docs/cloudflare.md) · [排错](docs/troubleshooting.md)
 
 ## 第一次连接
 
-1. 从 [MiniMcp v2.0.1](https://github.com/Rukkhadevata123/formlight-minimcp/releases/tag/v2.0.1) 下载对应平台的归档和 `SHA256SUMS`。按平台指南校验、解压，准备 Git Bash 或 Linux Bash。带 `-self-contained` 的包已含运行时。
+1. 从[最新稳定版](https://github.com/Rukkhadevata123/formlight-minimcp/releases/latest)下载对应平台的归档和 `SHA256SUMS`。按平台指南校验、解压，准备 Git Bash 或 Linux Bash。带 `-self-contained` 的包已含运行时。
 2. 把[本机示例](examples/settings.local.json)保存到工作区外的私有目录，命名为 `settings.json`，把 `root` 改为已有目录。按[配置说明](docs/configuration.md)在配置旁生成 `local-mcp-token`。也可以从[两个项目](examples/settings.multi.json)开始。
 3. 运行 `minimcp check` 校验配置。启动 `MiniMcp.Web`，打开 `http://127.0.0.1:8765`，输入终端显示的管理访问码，点击「启动服务」。无需管理页时可直接运行 `minimcp run`。自定义配置路径请给相应命令加 `--config PATH`。
 4. 本机客户端通过 Streamable HTTP 连接 `http://127.0.0.1:8000/mcp`，使用 `Authorization: Bearer <令牌文件内容>`。管理访问码只用于管理页。远程客户端请使用 [Cloudflare Access](docs/cloudflare.md)，不要公开本机端口。
@@ -27,7 +29,7 @@
 
 ## 从源码运行
 
-当前源码直接引用同级的 [Formlight Execution](https://github.com/Rukkhadevata123/formlight-execution)。按[源码构建指南](docs/architecture.md)检出对应版本，再运行[协议检查、浏览器验收与发布包测试](docs/testing.md)。安装现成的发布包无需检出执行库。
+MiniMcp 负责 MCP 接入、认证和本机管理。[Formlight Execution](https://github.com/Rukkhadevata123/formlight-execution) 负责工作会话、进程和补丁恢复。开发时按[源码构建指南](docs/architecture.md)把两个仓库放在同一父目录，再运行[协议检查、浏览器验收与发布包测试](docs/testing.md)。使用发布包只需下载 MiniMcp。
 
 [Formlight Agent](https://github.com/Rukkhadevata123/formlight-agent) 是使用同一执行库的编程助手。MiniMcp 本身不调用模型，客户端负责选择模型和安排工具调用。
 

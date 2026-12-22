@@ -7,7 +7,7 @@
 - **先运行配置检查**：执行 `minimcp check --config <settings.json>`（或在管理页**设置**点击**检查草稿与本机依赖**）。
 - **v3 Schema 与严格 JSON**：`settings.json` 必须显式包含 `"schemaVersion": 3`，单文件不超过 64 KiB，字段名与 `authentication.mode`（`Local` / `CloudflareAccess`）区分大小写，拒绝未知字段、重复键和错误类型。
 - **相对路径与链接限制**：`settings.json` 内的相对路径以该配置文件所在目录为基准，不会展开 `~` 或环境变量。`projects[].workspaces[].root` 不能是文件系统根目录或用户主目录，不能与 `recoveryDirectory` 相互包含；所有配置、凭据、项目与恢复路径均拒绝符号链接和 Windows junction。
-- **旧配置或工作区校验失败**。按[配置说明](configuration.md)将 v2 的 `projectRoot` 改写为 v3 清单。报错里的数组下标从 0 开始。检查目录是否重叠，使用 `git worktree list` 确认关联目录仍然有效。
+- **工作区校验失败**。按报错中的数组下标定位[工作区](configuration.md)。例如 `projects[0].workspaces[1]` 指第一个项目的第二个工作区。检查目录是否存在、是否重叠，用 `git worktree list` 确认关联目录仍然有效。
 - **worktree 已创建但登记失败**。运行 `git worktree list` 并核对新目录和分支。若 Git 已创建成功，重新载入设置并以原项目和工作区 ID 登记该目录。不要对同一路径反复执行创建。
 - **worktree 已解除登记但目录仍存在**。核对 `git worktree list`、`git status --ignored` 与分支。需要保留或继续使用时可重新登记。切勿为通过清理检查而直接删除未核实的目录。
 - **`local-mcp-token` 报错**：
@@ -70,4 +70,5 @@ curl -i https://mcp.example.com/.well-known/oauth-authorization-server
 - **补丁解析或匹配失败**：检查补丁是否以 `*** Begin Patch` / `*** End Patch` 包裹，路径为项目内相对 `/` 路径，且 `@@` 上下文与当前文件内容精确唯一匹配。私密文件、符号链接、超过 256 KiB 的单文件、超过 1 MiB 或 64 个操作的批次，以及超出 256 KiB 预览上限的补丁会被拒绝，请拆分提交。
 - **恢复存储已满或不可用**：恢复目录上限为 1,000 个记录槽位与 1 GiB 字节，程序不会自动删除旧记录。满额或存在目录链接时新补丁与恢复均会受阻，请在确认无需保留旧备份后手工清理恢复目录。
 - **恢复预览显示冲突**：说明目标文件在补丁提交后已被外部工具、手动编辑或 `bash` 修改。请先检查当前磁盘文件，决定保留哪些内容后再重新载入记录预览。
+- **记录或备份无法验证**。先确认选中了提交时的工作区和恢复目录，保留原始清单与备份。清单格式不受支持、备份缺失或校验失败时，管理页无法据此恢复。不要手改清单或重复提交补丁。
 - **最终记录写入失败或中途断线**：若调用返回未完成确认或 `Applying` 状态，请先打开管理页**修改记录**，按提示的 `changeId` 核对磁盘实际内容与清单状态，不要直接重复执行同一补丁。
