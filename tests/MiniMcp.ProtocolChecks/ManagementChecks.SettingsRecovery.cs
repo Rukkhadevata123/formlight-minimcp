@@ -1,8 +1,8 @@
 using MiniMcp;
 using MiniMcp.Configuration;
-using MiniMcp.Recovery;
-using MiniMcp.Services.Patching;
-using MiniMcp.Services.Workspace;
+using Formlight.Execution.Recovery;
+using Formlight.Execution.Processes;
+using Formlight.Execution;
 using MiniMcp.Web;
 using static Check;
 
@@ -46,13 +46,17 @@ internal static partial class ManagementChecks
         var stopped = RecoveryScope.From(controller.Snapshot);
         var key = new WorkspaceKey("default", "main");
         var catalog = await store.ResolveWorkspacesAsync(draft, token);
-        var (workspace, location) = catalog.Resolve(key);
-        var patches = new PatchService(workspace, new RecoveryStore(Guid.CreateVersion7(), location), CancellationToken.None);
-        var written = await patches.ApplyAsync("*** Begin Patch\n*** Add File: review.txt\n+original\n*** End Patch", false, token);
+        Guid changeId;
+        await using (var runtime = new ExecutionRuntime(catalog, BashExecutable.Find(null), 1, TimeSpan.FromMinutes(1)))
+        {
+            var session = await runtime.OpenAsync(new("default"), new("main"), new("owner"), SessionAccess.Patch, token);
+            var written = await session.ApplyPatch("*** Begin Patch\n*** Add File: review.txt\n+original\n*** End Patch", false, token).Completion;
+            changeId = written.Value!.Commit!.ChangeId;
+        }
         var maintenance = await SessionAsync(stopped);
         Assert(maintenance.ProjectRoot == secondProject && ReferenceEquals(maintenance, await SessionAsync(stopped)),
             "Stopped tabs share one maintenance session for the saved project.");
-        var review = await maintenance.PrepareAsync(written.Commit!.ChangeId, token);
+        var review = await maintenance.PrepareAsync(changeId, token);
         await File.AppendAllTextAsync(otherFile, "\n", token);
         Assert(!ReferenceEquals(maintenance, await SessionAsync(stopped)), "An external revision invalidates offline preparations.");
         try
@@ -68,7 +72,7 @@ internal static partial class ManagementChecks
         await File.WriteAllBytesAsync(otherFile, ConfigurationStore.ExportSettings(invalidBash), token);
         Assert((await SessionAsync(stopped)).ProjectRoot == secondProject, "Offline history works without the listener's shell.");
         await File.WriteAllBytesAsync(otherFile, ConfigurationStore.ExportSettings(draft.Settings), token);
-        var beforeStart = await (await SessionAsync(stopped)).PrepareAsync(written.Commit.ChangeId, token);
+        var beforeStart = await (await SessionAsync(stopped)).PrepareAsync(changeId, token);
         await controller.StartRunAsync(active.RunId);
         Assert(controller.Snapshot.RunId != active.RunId && controller.Snapshot.Target!.Workspaces.Single().Root == secondProject
             && controller.Snapshot.PendingChanges.IsEmpty, "The new run applies the selected file.");

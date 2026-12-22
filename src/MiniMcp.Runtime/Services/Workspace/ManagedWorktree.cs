@@ -1,7 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using MiniMcp.Recovery;
+using Formlight.Execution;
+using Formlight.Execution.Recovery;
 
 namespace MiniMcp.Services.Workspace;
 
@@ -55,23 +56,23 @@ internal static class ManagedWorktree
         };
     }
 
-    internal static async Task<WorktreeReview> InspectAsync(WorkspaceCatalog catalog, WorkspaceKey key, CancellationToken token)
+    internal static async Task<WorktreeReview> InspectAsync(WorkspaceCatalog catalog, string settings, WorkspaceKey key,
+        CancellationToken token)
     {
-        var workspace = catalog.Resolve(key).Workspace;
+        var workspace = catalog.GetWorkspace(key);
         var root = workspace.Root;
-        var revision = await workspace.CaptureRevisionAsync(token);
-        if (revision.Head is null)
-            throw new WorkspaceException("请选择 Git 工作区。");
-        var target = new WorkspaceTarget(key, root, revision.Head);
+        var head = await workspace.CurrentHeadAsync(token)
+            ?? throw new WorkspaceException("请选择 Git 工作区。");
+        var target = new WorkspaceTarget(key, root, head);
         var commit = await CommitAsync(root, token);
-        var ownership = await ReadReceiptAsync(catalog, target, token);
+        var ownership = await ReadReceiptAsync(settings, target, token);
         var creation = ownership?.Receipt.Creation;
         var baseline = creation?.Commit ?? commit;
         var diff = await GitWorktree.ReportAsync(root, token, "-c", "core.quotePath=false", "diff", "--no-ext-diff",
             "--no-textconv", "--no-color", "--stat=100,60,50", "--patch", baseline, "--");
         var changes = await GitWorktree.ReportAsync(root, token, "-c", "core.quotePath=false", "status", "--porcelain=v1",
             "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none");
-        var review = new WorktreeReview(key, root, revision.Head, commit, changes, diff,
+        var review = new WorktreeReview(key, root, head, commit, changes, diff,
             null, null, "仅可移除本管理端创建并能核实归属的关联工作区。");
         if (creation is null)
             return review;
@@ -79,12 +80,12 @@ internal static class ManagedWorktree
         var source = catalog.Targets.FirstOrDefault(t => t.Key == creation.Source);
         if (source is null || !ProjectWorkspace.SamePath(source.Root, creation.SourceRoot)
             || source.Key.ProjectId != key.ProjectId || source.Key == key
-            || catalog.Resolve(creation.Source).Workspace.Identity != creation.SourceIdentity
-            || RecoveryFileSystem.DirectoryIdentity(await GitWorktree.CommonDirectoryAsync(source.Root, token)) != creation.RepositoryIdentity)
+            || catalog.GetWorkspace(creation.Source).Identity != creation.SourceIdentity
+            || WorkspaceStorage.DirectoryIdentity(await GitWorktree.CommonDirectoryAsync(source.Root, token)) != creation.RepositoryIdentity)
         {
             return review with { Blocker = "原工作区已移除或切换仓库。请先核对来源。" };
         }
-        if (revision.Head != "refs/heads/" + creation.Branch)
+        if (head != "refs/heads/" + creation.Branch)
             return review with { Blocker = $"请先切回创建时的分支 {creation.Branch}。" };
 
         const string prefix = "refs/heads/";
@@ -144,8 +145,8 @@ internal static class ManagedWorktree
         CancellationToken token)
     {
         var (common, admin) = await LinkedAsync(plan.Root, token);
-        if (RecoveryFileSystem.DirectoryIdentity(common) != plan.RepositoryIdentity
-            || RecoveryFileSystem.DirectoryIdentity(plan.Root) != created
+        if (WorkspaceStorage.DirectoryIdentity(common) != plan.RepositoryIdentity
+            || WorkspaceStorage.DirectoryIdentity(plan.Root) != created
             || await GitWorktree.HeadAsync(plan.Root, token) != "refs/heads/" + plan.Branch
             || await CommitAsync(plan.Root, token) != plan.Commit)
         {
@@ -153,14 +154,14 @@ internal static class ManagedWorktree
         }
 
         var id = Guid.NewGuid();
-        var receipt = new WorktreeReceipt(plan, created, RecoveryFileSystem.DirectoryIdentity(admin), id);
-        await using (var output = RecoveryFileSystem.OpenFile(ReceiptFile(settings, id), FileMode.CreateNew))
+        var receipt = new WorktreeReceipt(plan, created, WorkspaceStorage.DirectoryIdentity(admin), id);
+        await using (var output = WorkspaceStorage.CreateFile(ReceiptFile(settings, id)))
             await output.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(receipt), token);
-        await using var marker = RecoveryFileSystem.OpenFile(Path.Combine(admin, Marker), FileMode.CreateNew);
+        await using var marker = WorkspaceStorage.CreateFile(Path.Combine(admin, Marker));
         await marker.WriteAsync(Encoding.ASCII.GetBytes(id.ToString("N")), token);
     }
 
-    private static async Task<(WorktreeReceipt Receipt, string Path)?> ReadReceiptAsync(WorkspaceCatalog catalog,
+    private static async Task<(WorktreeReceipt Receipt, string Path)?> ReadReceiptAsync(string settings,
         WorkspaceTarget target, CancellationToken token)
     {
         if (!File.Exists(Path.Combine(target.Root, ".git")))
@@ -173,7 +174,7 @@ internal static class ManagedWorktree
         var bytes = await ReadOnlyFile.ReadAsync(marker, 32, token);
         if (!Guid.TryParseExact(Encoding.ASCII.GetString(bytes), "N", out var id))
             return null;
-        var file = ReceiptFile(catalog.SettingsFile, id);
+        var file = ReceiptFile(settings, id);
         if (!File.Exists(file))
             return null;
         ProjectWorkspace.RejectLinksInPath(file);
@@ -181,9 +182,9 @@ internal static class ManagedWorktree
         return receipt?.Creation is { Commit.Length: 40 or 64 } plan && plan.Commit.All(char.IsAsciiHexDigit)
             && receipt.Id == id && plan.Key == target.Key
             && ProjectWorkspace.SamePath(plan.Root, target.Root)
-            && receipt.Directory == RecoveryFileSystem.DirectoryIdentity(target.Root)
-            && receipt.Admin == RecoveryFileSystem.DirectoryIdentity(admin)
-            && plan.RepositoryIdentity == RecoveryFileSystem.DirectoryIdentity(common)
+            && receipt.Directory == WorkspaceStorage.DirectoryIdentity(target.Root)
+            && receipt.Admin == WorkspaceStorage.DirectoryIdentity(admin)
+            && plan.RepositoryIdentity == WorkspaceStorage.DirectoryIdentity(common)
             ? (receipt, file) : null;
     }
 }

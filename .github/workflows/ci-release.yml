@@ -34,9 +34,17 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: formlight-minimcp
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          path: formlight-minimcp
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Rukkhadevata123/formlight-execution
+          ref: cb6f6b449629c441b079ec4b5a8b1c73a7f73c6b
+          path: formlight-execution
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
@@ -49,19 +57,23 @@ jobs:
           dotnet format style MiniMcp.slnx --no-restore --verify-no-changes --severity warn
       - name: Run protocol and runtime checks
         run: dotnet run --project tests/MiniMcp.ProtocolChecks -c Release --no-build
+      - name: Verify ownership and recovery against v2.0.1
+        run: bash eng/check-previous.sh
 
       - name: Publish framework-dependent and self-contained hosts
         run: |
           dotnet publish src/MiniMcp.Cli -c Release --no-build --no-restore --no-self-contained -o artifacts/stage/cli
           dotnet publish src/MiniMcp.Web -c Release --no-build --no-restore --no-self-contained -o artifacts/stage/web
+          cmp artifacts/stage/cli/Formlight.Execution.dll artifacts/stage/web/Formlight.Execution.dll
           cp LICENSE artifacts/stage/
+          cp ../formlight-execution/LICENSE artifacts/stage/Formlight.Execution.LICENSE
           bash eng/publish-self-contained.sh "${{ matrix.platform }}" artifacts/self-contained
 
       - name: Verify Linux archives
         if: runner.os == 'Linux'
         run: |
-          tar -czf "artifacts/$ARCHIVE" -C artifacts/stage cli web LICENSE
-          tar -czf "artifacts/$STANDALONE" -C artifacts/self-contained/stage app LICENSE
+          tar -czf "artifacts/$ARCHIVE" -C artifacts/stage cli web LICENSE Formlight.Execution.LICENSE
+          tar -czf "artifacts/$STANDALONE" -C artifacts/self-contained/stage app LICENSE Formlight.Execution.LICENSE
           verify_archive() (
             unpacked="$PWD/artifacts/unpacked/$1"
             mkdir -p "$unpacked"
@@ -109,7 +121,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.archive }}
-          path: artifacts/${{ matrix.archive }}
+          path: formlight-minimcp/artifacts/${{ matrix.archive }}
           archive: false
           overwrite: true
           if-no-files-found: error
@@ -118,7 +130,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.standalone }}
-          path: artifacts/${{ matrix.standalone }}
+          path: formlight-minimcp/artifacts/${{ matrix.standalone }}
           archive: false
           overwrite: true
           if-no-files-found: error

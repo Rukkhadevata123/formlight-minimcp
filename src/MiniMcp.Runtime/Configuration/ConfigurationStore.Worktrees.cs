@@ -1,4 +1,4 @@
-using MiniMcp.Recovery;
+using Formlight.Execution;
 using MiniMcp.Services.Workspace;
 using static MiniMcp.Services.Workspace.ManagedWorktree;
 
@@ -22,25 +22,24 @@ public sealed partial class ConfigurationStore
     public async Task<WorktreeCreation> PreviewWorktreeAsync(SettingsDocument expected, WorkspaceKey source,
         string workspaceId, string branch, string path, CancellationToken token)
     {
-        var (_, catalog) = await WorktreeCatalogAsync(expected, token);
-        return await PlanCreationAsync(catalog, source, workspaceId, branch, path, token);
+        var (current, catalog) = await WorktreeCatalogAsync(expected, token);
+        return await PlanCreationAsync(catalog, current.FilePath, source, workspaceId, branch, path, token);
     }
 
-    private static async Task<WorktreeCreation> PlanCreationAsync(WorkspaceCatalog catalog, WorkspaceKey source,
+    private static async Task<WorktreeCreation> PlanCreationAsync(WorkspaceCatalog catalog, string settings, WorkspaceKey source,
         string workspaceId, string branch, string path, CancellationToken token)
     {
-        var original = catalog.Resolve(source).Workspace;
+        var original = catalog.GetWorkspace(source);
         var key = new WorkspaceKey(source.ProjectId, workspaceId);
         if (!WorkspaceCatalog.ValidId(workspaceId) || catalog.Targets.Any(t => t.Key == key))
             throw new WorkspaceException("请使用本项目内尚未登记的有效工作区 ID。");
-        var root = Path.TrimEndingDirectorySeparator(ResolveRelativeTo(path, catalog.SettingsFile, "worktree"));
+        var root = Path.TrimEndingDirectorySeparator(ResolveRelativeTo(path, settings, "worktree"));
         ProjectWorkspace.ValidateRootPath(root);
         catalog.CheckLocation(root);
         if (Path.Exists(root) || Path.GetDirectoryName(root) is not { } parent || !Directory.Exists(parent))
             throw new WorkspaceException("目标目录必须尚不存在，且父目录已存在。");
-        var head = await original.CaptureRevisionAsync(token);
-        if (head.Head is null)
-            throw new WorkspaceException("起点必须是 Git 工作区。");
+        var head = await original.CurrentHeadAsync(token)
+            ?? throw new WorkspaceException("起点必须是 Git 工作区。");
         var common = await GitWorktree.CommonDirectoryAsync(original.Root, token);
         ProjectWorkspace.RejectLinksInPath(common);
         if (ProjectWorkspace.ContainsPath(common, root) || ProjectWorkspace.ContainsPath(root, common))
@@ -56,11 +55,11 @@ public sealed partial class ConfigurationStore
         if (await BranchExistsAsync(original.Root, branch, token))
             throw new WorkspaceException("分支已存在。请换一个新分支名。");
         var commit = await CommitAsync(original.Root, token);
-        return new WorktreeCreation(source, original.Root, head.Head, commit, key, branch, root)
+        return new WorktreeCreation(source, original.Root, head, commit, key, branch, root)
         {
             SourceIdentity = original.Identity,
-            RepositoryIdentity = RecoveryFileSystem.DirectoryIdentity(common),
-            ParentIdentity = RecoveryFileSystem.DirectoryIdentity(parent)
+            RepositoryIdentity = WorkspaceStorage.DirectoryIdentity(common),
+            ParentIdentity = WorkspaceStorage.DirectoryIdentity(parent)
         };
     }
 
@@ -69,7 +68,8 @@ public sealed partial class ConfigurationStore
         CancellationToken token)
     {
         var (document, catalog) = await WorktreeCatalogAsync(expected, token);
-        var plan = await PlanCreationAsync(catalog, preview.Source, preview.Key.WorkspaceId, preview.Branch, preview.Root, token);
+        var plan = await PlanCreationAsync(catalog, document.FilePath, preview.Source, preview.Key.WorkspaceId,
+            preview.Branch, preview.Root, token);
         if (plan != preview)
             throw new WorkspaceException("仓库、目录身份、分支或起点提交已改变。请重新预览。");
         var project = document.Settings.Projects.Single(p => p.Id == plan.Key.ProjectId);
@@ -78,16 +78,16 @@ public sealed partial class ConfigurationStore
             Workspaces = project.Workspaces.Add(new(plan.Key.WorkspaceId, plan.Root))
         });
         _ = ExportSettings(next.Settings);
-        catalog.Resolve(plan.Source).Workspace.VerifyIdentity();
-        if (RecoveryFileSystem.DirectoryIdentity(Path.GetDirectoryName(plan.Root)!) != plan.ParentIdentity)
+        catalog.GetWorkspace(plan.Source).VerifyIdentity();
+        if (WorkspaceStorage.DirectoryIdentity(Path.GetDirectoryName(plan.Root)!) != plan.ParentIdentity)
             throw new WorkspaceException("目标父目录已被替换。请重新预览。");
         token.ThrowIfCancellationRequested();
         // Git also accepts existing empty directories. Reserve this new path exclusively first.
-        if (!RecoveryFileSystem.CreateDirectory(plan.Root))
+        if (!WorkspaceStorage.CreateDirectory(plan.Root))
             throw new WorkspaceException("目标目录已被占用。");
         try
         {
-            var created = RecoveryFileSystem.DirectoryIdentity(plan.Root);
+            var created = WorkspaceStorage.DirectoryIdentity(plan.Root);
             await GitAsync(plan.SourceRoot, token, "worktree", "add", "--quiet", "--no-track", "-b", plan.Branch,
                 "--", plan.Root, plan.Commit);
             await RecordAsync(plan, document.FilePath, created, token);
@@ -111,18 +111,18 @@ public sealed partial class ConfigurationStore
     /// <summary>Inspects a saved workspace without taking a writer lease or changing its index.</summary>
     public async Task<WorktreeReview> ReviewWorktreeAsync(SettingsDocument expected, WorkspaceKey key, CancellationToken token)
     {
-        var (_, catalog) = await WorktreeCatalogAsync(expected, token);
-        return await InspectAsync(catalog, key, token);
+        var (document, catalog) = await WorktreeCatalogAsync(expected, token);
+        return await InspectAsync(catalog, document.FilePath, key, token);
     }
 
     /// <summary>Rechecks ownership and cleanliness, unregisters, then asks Git to remove only the checkout.</summary>
     public async Task<WorktreeRemoval> RemoveWorktreeAsync(SettingsDocument expected, WorktreeReview preview, CancellationToken token)
     {
         var (document, catalog) = await WorktreeCatalogAsync(expected, token);
-        var workspace = catalog.Resolve(preview.Key).Workspace;
+        var workspace = catalog.GetWorkspace(preview.Key);
         // A running listener owns its directories for the entire run, including session admission and drain.
-        using var writer = WorkspaceWriter.Acquire(workspace, preview.Key);
-        var review = await InspectAsync(catalog, preview.Key, token);
+        using var writer = catalog.ReserveForMaintenance(preview.Key);
+        var review = await InspectAsync(catalog, document.FilePath, preview.Key, token);
         if (review.Blocker is not null)
             throw new WorkspaceException(review.Blocker);
         if (review != preview || review.SourceRoot is null || review.ReceiptFile is null)
@@ -139,7 +139,7 @@ public sealed partial class ConfigurationStore
         try
         {
             var current = await ReadSettingsAsync(saved.FilePath, Path.GetDirectoryName(saved.FilePath)!, CancellationToken.None);
-            if (current.Revision != saved.Revision || await InspectAsync(catalog, review.Key, CancellationToken.None) != review)
+            if (current.Revision != saved.Revision || await InspectAsync(catalog, document.FilePath, review.Key, CancellationToken.None) != review)
                 throw new WorkspaceException("配置、工作区或文件状态已变化。");
             workspace.VerifyIdentity();
             await GitAsync(review.SourceRoot, CancellationToken.None, "worktree", "remove", "--", review.Root);

@@ -1,9 +1,9 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
 using MiniMcp.Configuration;
-using MiniMcp.Services.Patching;
-using MiniMcp.Services.Processes;
-using MiniMcp.Services.Workspace;
+using Formlight.Execution.Patching;
+using Formlight.Execution.Processes;
+using Formlight.Execution;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using ToolRequest = ModelContextProtocol.Server.RequestContext<ModelContextProtocol.Protocol.CallToolRequestParams>;
@@ -92,7 +92,7 @@ internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfigurat
         return InvokeAsync(request, async caller =>
         {
             var handle = new SessionHandle(new(project), new(workspace), ParseId(id));
-            var call = start(new ExecutionRuntime.ExecutionSession(runtime, handle, caller));
+            var call = start(runtime.Bind(handle, caller));
             var result = await call.Completion;
             ToolCallLogging.Bind(request, call.Session, call.Key.CallId, result.Patch?.ChangeId);
             return ToolResults.FromExecution(handle, call.Key, result);

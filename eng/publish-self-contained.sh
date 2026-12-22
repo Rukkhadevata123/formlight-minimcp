@@ -30,5 +30,7 @@ done
   sha256sum --check --quiet ../../Cli.sha256 ../../Web.sha256
   test -s "$runtime"
   test -s Microsoft.AspNetCore.Server.Kestrel.Core.dll
+  test -s Formlight.Execution.dll
 )
 cp LICENSE "$out/stage/"
+cp ../formlight-execution/LICENSE "$out/stage/Formlight.Execution.LICENSE"

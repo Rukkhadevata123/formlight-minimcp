@@ -1,6 +1,6 @@
 using System.ComponentModel;
-using System.Diagnostics;
-using Microsoft.Win32.SafeHandles;
+using Formlight.Execution;
+using Formlight.Execution.Processes;
 using MiniMcp.Configuration;
 
 namespace MiniMcp.Services.Processes;
@@ -73,12 +73,11 @@ public sealed class ManagedTunnel
         try
         {
             _settings.CheckCredential();
-            var process = Process.Start(start) ?? throw new IOException("Could not start the tunnel process.");
+            var process = ProcessGroup.Start(start);
             var child = new Child(process);
             _child = child;
             child.DrainOutput(_runId, _writeLog);
-            if (OperatingSystem.IsWindows())
-                child.Job = ProcessGroup.AttachWindowsJob(process);
+            process.Attach();
             // Release the fixed executable and arguments only after its process group is ready.
             await process.StandardInput.WriteLineAsync("start".AsMemory(), token);
             process.StandardInput.Close();
@@ -143,11 +142,7 @@ public sealed class ManagedTunnel
             return;
         try
         {
-            if (!child.TerminationRequested)
-            {
-                ProcessGroup.Terminate(child.Process, child.Job);
-                child.TerminationRequested = true;
-            }
+            child.Process.Terminate();
             var exit = child.Exit;
             try
             {
@@ -174,14 +169,12 @@ public sealed class ManagedTunnel
         Changed?.Invoke(snapshot);
     }
 
-    private sealed class Child(Process process)
+    private sealed class Child(ProcessGroup process)
     {
-        internal Process Process { get; } = process;
+        internal ProcessGroup Process { get; } = process;
         internal Task Exit => field ??= Process.WaitForExitAsync();
         internal Task Output { get; private set; } = Task.CompletedTask;
         internal Task Error { get; private set; } = Task.CompletedTask;
-        internal SafeFileHandle? Job { get; set; }
-        internal bool TerminationRequested { get; set; }
 
         internal void DrainOutput(Guid runId, RuntimeLogWriter? writeLog)
         {

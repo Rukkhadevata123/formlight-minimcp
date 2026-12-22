@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/shared/">
+    <Project Path="../formlight-execution/src/Formlight.Execution/Formlight.Execution.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/MiniMcp.Cli/MiniMcp.Cli.csproj" />
     <Project Path="src/MiniMcp.Runtime/MiniMcp.Runtime.csproj" />

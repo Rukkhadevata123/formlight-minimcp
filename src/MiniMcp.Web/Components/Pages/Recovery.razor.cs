@@ -2,8 +2,8 @@ using System.Collections.Immutable;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MiniMcp.Configuration;
-using MiniMcp.Recovery;
-using MiniMcp.Services.Workspace;
+using Formlight.Execution.Recovery;
+using Formlight.Execution;
 
 namespace MiniMcp.Web.Components.Pages;
 

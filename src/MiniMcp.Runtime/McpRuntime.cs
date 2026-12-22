@@ -9,10 +9,11 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Protocols;
 using MiniMcp.Configuration;
-using MiniMcp.Recovery;
+using Formlight.Execution.Recovery;
 using MiniMcp.Security;
+using Formlight.Execution.Processes;
 using MiniMcp.Services.Processes;
-using MiniMcp.Services.Workspace;
+using Formlight.Execution;
 using MiniMcp.Tools;
 using ModelContextProtocol.AspNetCore;
 
@@ -114,8 +115,6 @@ public sealed class McpRuntime : IAsyncDisposable
         builder.Services.AddSingleton<IHostLifetime>(new CallerControlledLifetime());
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(5));
         var currentRunId = runId ?? Guid.CreateVersion7();
-        builder.Services.AddSingleton(_ => new ExecutionRuntime(configuration.Catalog, configuration.BashPath, capacity: 128,
-            idleTimeout: TimeSpan.FromMinutes(30), runId: currentRunId));
         builder.Services.AddSingleton(configuration);
         var access = configuration.Access;
         if (access is not null)
@@ -137,17 +136,20 @@ public sealed class McpRuntime : IAsyncDisposable
                 new ToolCallLogging(currentRunId, writeLog, next).InvokeAsync));
         }
 
-        var application = builder.Build();
         var tunnel = configuration.Tunnel is { } settings
             ? new ManagedTunnel(settings, configuration.BashPath, currentRunId, writeLog) : null;
-        ExecutionRuntime execution;
+        var execution = new ExecutionRuntime(configuration.Catalog, configuration.BashPath, capacity: 128,
+            idleTimeout: TimeSpan.FromMinutes(30), runId: currentRunId);
+        WebApplication application;
         try
         {
-            execution = application.Services.GetRequiredService<ExecutionRuntime>();
+            // Register an instance so that only McpRuntime owns its shutdown and disposal.
+            builder.Services.AddSingleton(execution);
+            application = builder.Build();
         }
-        catch
+        catch (Exception startupError)
         {
-            await application.DisposeAsync();
+            await RollbackStartupAsync(execution, startupError);
             throw;
         }
         var runtime = new McpRuntime(application, new Uri($"http://127.0.0.1:{port}"), execution, tunnel);

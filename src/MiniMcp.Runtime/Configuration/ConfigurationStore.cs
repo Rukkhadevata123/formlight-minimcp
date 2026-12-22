@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using MiniMcp.Services.Workspace;
+using Formlight.Execution;
+using Formlight.Execution.Processes;
 
 namespace MiniMcp.Configuration;
 
@@ -11,14 +12,13 @@ namespace MiniMcp.Configuration;
 public class ConfigurationException(string message, Exception? innerException = null)
     : Exception(message, innerException);
 
-internal sealed record WorkspaceLocation(string SettingsFile, string ProjectRoot, string RecoveryDirectory);
-
 /// <summary>Resolved settings for one local MCP listener.</summary>
 public sealed class RuntimeConfiguration
 {
-    internal RuntimeConfiguration(WorkspaceCatalog catalog, int port,
+    internal RuntimeConfiguration(string settingsFile, WorkspaceCatalog catalog, int port,
         string bashPath, LocalCredential? credential, AccessApplication? access, ManagedTunnelSettings? tunnel)
     {
+        SettingsFile = settingsFile;
         Catalog = catalog;
         Port = port;
         BashPath = bashPath;
@@ -28,7 +28,7 @@ public sealed class RuntimeConfiguration
     }
 
     /// <summary>The absolute path of the settings file used to load this configuration.</summary>
-    public string SettingsFile => Catalog.SettingsFile;
+    public string SettingsFile { get; }
 
     /// <summary>All explicitly registered workspaces, resolved against the settings file.</summary>
     public WorkspaceCatalog Catalog { get; }
@@ -98,7 +98,7 @@ public sealed partial class ConfigurationStore
         var (catalog, bash, access, tunnel) = await ResolveSettingsAsync(document, cancellationToken);
         var credentialFile = LocalCredential.PathFor(settingsFile);
         var credential = access is null ? await LocalCredential.LoadAsync(credentialFile, cancellationToken) : null;
-        return new RuntimeConfiguration(catalog, settings.Port, bash, credential, access, tunnel);
+        return new RuntimeConfiguration(settingsFile, catalog, settings.Port, bash, credential, access, tunnel);
     }
 
     private async Task<(WorkspaceCatalog Catalog, string Bash, AccessApplication? Access, ManagedTunnelSettings? Tunnel)>
@@ -110,7 +110,14 @@ public sealed partial class ConfigurationStore
             : ResolveRelativeTo(settings.BashPath, document.FilePath, "bashPath");
         var access = AccessApplication.From(settings.Authentication);
         var tunnel = ResolveTunnel(settings.Tunnel, access, document.FilePath, tokenFile);
-        return (catalog, BashExecutable.Find(configuredBash), access, tunnel);
+        try
+        {
+            return (catalog, BashExecutable.Find(configuredBash), access, tunnel);
+        }
+        catch (WorkspaceException error)
+        {
+            throw new ConfigurationException(error.Message, error);
+        }
     }
 
     /// <summary>Validates the saved workspace list for offline recovery without requiring listener credentials or Bash.</summary>
@@ -137,13 +144,11 @@ public sealed partial class ConfigurationStore
         var tokenFile = settings.Tunnel.Enabled ? ResolveTunnelCredentialLocation(settings.Tunnel, settingsFile, recovery) : null;
         try
         {
-            ProjectWorkspace.RejectLinksInPath(recovery);
-            if (File.Exists(recovery))
-                throw new ConfigurationException("recoveryDirectory must name a directory.");
             var projects = settings.Projects.Select((project, i) => new ProjectDefinition(new(project.Id),
                 [.. project.Workspaces.Select((workspace, j) => new WorkspaceDefinition(new(workspace.Id),
                     ResolveRelativeTo(workspace.Root, settingsFile, $"projects[{i}].workspaces[{j}].root")))]));
-            var catalog = await WorkspaceCatalog.CreateAsync(projects, settingsFile, recovery, token, tokenFile);
+            string[] protectedFiles = tokenFile is null ? [settingsFile, credential] : [settingsFile, credential, tokenFile];
+            var catalog = await WorkspaceCatalog.CreateAsync(projects, recovery, token, protectedFiles);
             return (catalog, tokenFile);
         }
         catch (WorkspaceException error)
