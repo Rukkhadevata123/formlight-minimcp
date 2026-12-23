@@ -180,7 +180,7 @@ function Open-Tab {
 }
 
 function Invoke-McpTool([string]$Name, [hashtable]$Arguments, [switch]$ExpectError, [switch]$Background) {
-    $bound = $Name -in 'read_file', 'list_skills', 'read_skill', 'bash', 'apply_patch'
+    $bound = $Name -in 'find_files', 'search_text', 'read_file', 'list_skills', 'read_skill', 'bash', 'apply_patch'
     if ($bound) {
         $Arguments = @{
             project_id = $script:workSession.project_id

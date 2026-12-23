@@ -24,8 +24,9 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
     {
         var tools = await client.ListToolsAsync(cancellationToken: token);
         Assert(tools.Select(tool => tool.Name).Order().SequenceEqual(
-            ["apply_patch", "bash", "close_session", "list_projects", "list_skills", "open_session", "read_file", "read_skill"]),
-            "The catalog contains the session, execution and project skill tools.");
+            ["apply_patch", "bash", "close_session", "find_files", "list_projects", "list_skills", "open_session",
+                "read_file", "read_skill", "search_text"]),
+            "The catalog contains the session, search, execution and project skill tools.");
         foreach (var tool in tools)
         {
             var schema = tool.ProtocolTool.InputSchema;
@@ -36,7 +37,8 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
                 "list_projects" => [],
                 "open_session" => ["project_id", "workspace_id"],
                 "close_session" => ["session_id"],
-                "list_skills" => ["project_id", "session_id", "workspace_id"],
+                "find_files" or "list_skills" => ["project_id", "session_id", "workspace_id"],
+                "search_text" => ["project_id", "query", "session_id", "workspace_id"],
                 "read_skill" => ["name", "project_id", "session_id", "workspace_id"],
                 "read_file" => ["path", "project_id", "session_id", "workspace_id"],
                 "bash" => ["command", "project_id", "session_id", "workspace_id"],
@@ -44,6 +46,8 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
             };
             string[] optional = tool.Name switch
             {
+                "find_files" => ["directory", "name", "glob", "max_depth", "limit"],
+                "search_text" => ["directory", "glob", "regex", "case_sensitive", "context_lines", "limit"],
                 "read_file" => ["start_line", "end_line"],
                 "read_skill" => ["file"],
                 "bash" => ["workdir", "timeout_seconds"],
@@ -55,6 +59,11 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
             Assert(required.SequenceEqual(expected) && properties.SequenceEqual(expected.Concat(optional).Order())
                 && tool.ProtocolTool.OutputSchema is not null,
                 $"Unexpected schema for {tool.Name}: {schema}");
+            if (tool.Name is "find_files" or "search_text")
+            {
+                Assert(tool.ProtocolTool.Annotations is { ReadOnlyHint: true, DestructiveHint: false, OpenWorldHint: false },
+                    "Workspace searches are read-only and confined to the registered workspace.");
+            }
         }
     }
 

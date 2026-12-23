@@ -122,6 +122,7 @@ minimcp run [--config <path>]
 | 日志来源 | 级别 | 摘要格式与示例 | 省略内容 |
 | --- | --- | --- | --- |
 | 会话工具 | 信息 / 错误 | `open_session · 12 ms · 成功 · default/main · 会话 #2` | 会话句柄、对话标识与认证身份 |
+| `find_files` / `search_text` | 信息 / 错误 | `search_text · 18 ms · 成功` | 目录、过滤条件、查询和结果 |
 | `read_file` | 信息 / 错误 | `read_file · 9 ms · 成功`（失败或已取消时分别标记） | 文件路径与正文 |
 | `list_skills` / `read_skill` | 信息 / 错误 | `read_skill · 6 ms · 成功` | 技能名称、说明、资料路径与正文 |
 | `bash` | 信息 / 错误 | `bash · 73 ms · 退出码 0`（超时记为错误 `超时`） | 命令正文与 stdout/stderr |
@@ -138,7 +139,7 @@ minimcp run [--config <path>]
 
 ### 建立和关闭会话
 
-连接后确认客户端发现了八个工具。每个对话独立打开工作会话并保存返回的标识。HTTP 连接断开后可以在同一服务实例上续用仍有效的会话。换任务、换工作区或重启服务后重新打开会话。
+连接后确认客户端发现了十个工具。每个对话独立打开工作会话并保存返回的标识。HTTP 连接断开后可以在同一服务实例上续用仍有效的会话。换任务、换工作区或重启服务后重新打开会话。
 
 ### `list_projects`
 
@@ -150,7 +151,7 @@ minimcp run [--config <path>]
 
 调用 `open_session` 时传入 `{"project_id":"default","workspace_id":"main"}`。保存返回的 `project_id`、`workspace_id` 和 `session_id`。
 
-每次调用 `list_skills`、`read_skill`、`read_file`、`bash` 或 `apply_patch` 都要带上这三个标识。各工具的其他参数见下文。路径用 `/` 分隔。
+每次调用 `list_skills`、`read_skill`、`find_files`、`search_text`、`read_file`、`bash` 或 `apply_patch` 都要带上这三个标识。各工具的其他参数见下文。路径用 `/` 分隔。
 
 例如，以下是读取 README 开头的 `read_file` 参数。把示例 UUID 替换成上一步实际返回的值。
 
@@ -165,7 +166,7 @@ minimcp run [--config <path>]
 }
 ```
 
-上述五个工具在 `structuredContent` 中返回目标项目和工作区、`callId`、`outcome`、进程清理状态 `cleanup`，以及下文所列的业务字段 `data`。Bash 非零退出仍返回 `Completed`，需检查 `data.exitCode`。超时返回 `TimedOut` 和已捕获输出。执行层拒绝或失败时，`isError` 为真，错误文本带分类，可以从 `_meta["minimcp/outcome"]` 和 `_meta["minimcp/cleanup"]` 读取分类与清理状态。已经分配调用 ID 的错误还会带上 `_meta["minimcp/callId"]`。客户端可能把工具错误包装成异常，请单独保留同批其他调用的结果。若已产生补丁记录，`_meta["minimcp/patch"]` 可用于核对变更 ID、文件状态与清单验证结果。
+上述工具在 `structuredContent` 中返回目标项目和工作区、`callId`、`outcome`、进程清理状态 `cleanup`，以及下文所列的业务字段 `data`。Bash 非零退出仍返回 `Completed`，需检查 `data.exitCode`。超时返回 `TimedOut` 和已捕获输出。执行层拒绝或失败时，`isError` 为真，错误文本带分类，可以从 `_meta["minimcp/outcome"]` 和 `_meta["minimcp/cleanup"]` 读取分类与清理状态。已经分配调用 ID 的错误还会带上 `_meta["minimcp/callId"]`。客户端可能把工具错误包装成异常，请单独保留同批其他调用的结果。若已产生补丁记录，`_meta["minimcp/patch"]` 可用于核对变更 ID、文件状态与清单验证结果。
 
 每个运行实例最多保留 128 个工作会话，连续空闲 30 分钟后失效。服务重启后旧句柄全部失效。缺少或错配标识会被拒绝。遇到身份或工作区变化时先核对目标，再重新建立会话。写入结果不确定时先检查文件与原恢复目录，避免重复提交。
 
@@ -202,6 +203,48 @@ if (data.skills.some(skill => skill.name === "build")) {
 ```
 
 返回的 `data` 含 `name`、`description`、`file` 与 `content`。只读 UTF-8 的 `.md` 和 `.txt` 文件，每份上限 64 KiB。重新列目录会清除该会话的已读状态，读取资料前需要再次打开对应的 `SKILL.md`。如果说明变化导致 `Conflict`，请重新列目录并核对内容。
+
+### `find_files`
+
+按路径查找文件，返回 `data.paths` 中的工作区相对路径。`name` 按路径子串匹配，忽略大小写。`max_depth` 可以设为 0 到 64，设为 0 只看指定目录下一层文件，省略时递归查找。`limit` 默认 100。
+
+两个搜索工具都接受以下范围参数。
+
+| 参数 | 用法 |
+| --- | --- |
+| `directory` | 从指定工作区相对目录开始，默认 `.` |
+| `glob` | 忽略大小写。`*.cs` 匹配任意深度的文件名。带 `/` 时相对于 `directory` 匹配路径，例如 `src/**/Test?.cs` |
+| `limit` | 返回项数上限，1 到 200 |
+
+搜索只查当前工作区，跳过隐藏项、链接、受保护文件以及 `bin`、`obj`、`node_modules`、`build`、`target`、`out`、`dist`、`vendor` 和 `third_party` 目录。候选文件须非空且不超过 256 KiB。每次最多遍历 25,000 个目录项，文本搜索还限制在 4,096 个文件和 32 MiB 内。返回的路径与片段合计最多 16,000 个 UTF-16 代码单元。
+
+**判断结果是否完整**　`skipped` 统计无法处理的候选项，如过大或不可读的文件。`scanLimited` 表示达到扫描上限，`truncated` 表示还有匹配项因返回上限被省略。任一情况出现时，都应先缩小搜索范围，再判断是否真的没有匹配项。
+
+### `search_text`
+
+`query` 必填，长度 1 到 512，按行搜索 UTF-8 文本。默认区分大小写并按字面匹配，`case_sensitive=false` 忽略大小写，`regex=true` 启用 .NET 非回溯正则表达式。`context_lines` 指定命中行前后各带几行，默认 0，可设为 0 到 5。`limit` 默认 50。
+
+`data.matches` 每个命中行返回一次。`path` 是相对路径，`line` 是命中行，`startLine` 是片段 `content` 的起始行，行号均从 1 开始。单条片段最长 2,048 个 UTF-16 代码单元。`clipped=true` 时可按行号再用 `read_file` 核对原文。
+
+### 客户端如何引用 `@文件`
+
+以 MiniMcp 源码为例。在同一工作会话中找出工具入口，定位方法，再预览命中行。与上面的技能示例一样，`call` 返回 `structuredContent`。
+
+```js
+const session = { project_id, workspace_id, session_id };
+const files = await call("find_files", { ...session, directory: "src", name: "WorkspaceTools.cs" });
+const path = files.data.paths[0];
+if (path) {
+  const result = await call("search_text", { ...session, glob: path, query: "SearchText(", context_lines: 2 });
+  const hit = result.data.matches[0];
+  if (hit) {
+    const preview = await call("read_file", { ...session, path, start_line: hit.line, end_line: hit.line });
+    console.log(path, hit.line, preview.data.content);
+  }
+}
+```
+
+客户端负责显示候选、选区与预览。发送引用前，请在原工作区重新读取所选行并与预览逐字核对。工作区或内容有变化时请重新选择。需要核对历史提交时，应另行读取该版本的文件。
 
 ### `read_file`
 

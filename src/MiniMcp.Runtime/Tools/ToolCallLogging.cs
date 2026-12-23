@@ -22,8 +22,8 @@ internal sealed class ToolCallLogging(Guid runId, RuntimeLogWriter write,
     internal async ValueTask<CallToolResult> InvokeAsync(RequestContext<CallToolRequestParams> request, CancellationToken token)
     {
         var tool = request.Params?.Name;
-        if (tool is not ("read_file" or "list_skills" or "read_skill" or "bash" or "apply_patch" or
-            "list_projects" or "open_session" or "close_session"))
+        if (tool is not ("list_projects" or "open_session" or "close_session" or "list_skills" or "read_skill" or
+            "find_files" or "search_text" or "read_file" or "bash" or "apply_patch"))
         {
             return await next(request, token);
         }

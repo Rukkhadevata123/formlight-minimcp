@@ -87,6 +87,7 @@ internal static class McpWorkspaceChecks
         Assert(logs.All(line => line.StartsWith(run.ToString("D"), StringComparison.Ordinal))
             && log.Contains("open_session") && log.Contains("close_session") && log.Contains("list_projects")
             && log.Contains("list_skills") && log.Contains("read_skill")
+            && log.Contains("find_files") && log.Contains("search_text")
             && log.Contains("repo/first") && log.Contains("changeId=") && log.Contains("callId=")
             && !log.Contains("private-") && !log.Contains("target.txt") && !log.Contains("printf")
             && !log.Contains(roots.FirstRoot) && !log.Contains(first.Id.ToString()) && !log.Contains(second.Id.ToString()),
@@ -158,12 +159,13 @@ internal static class McpWorkspaceChecks
         Rejected(await plain.Client.CallToolAsync("apply_patch", malformed, cancellationToken: token));
         Assert((await ReadAsync(plain with { Conversation = "later" }, "README.md", token)).TotalLines == 3,
             "An unbound conversation can reconnect with optional metadata.");
-        foreach (var name in new[] { "read_file", "list_skills", "read_skill", "bash", "apply_patch" })
+        foreach (var name in new[] { "find_files", "search_text", "read_file", "list_skills", "read_skill", "bash", "apply_patch" })
         {
             var args = name switch
             {
                 "read_file" => new Dictionary<string, object?> { ["path"] = "README.md" },
-                "list_skills" => [],
+                "find_files" or "list_skills" => [],
+                "search_text" => new Dictionary<string, object?> { ["query"] = "private-query" },
                 "read_skill" => new Dictionary<string, object?> { ["name"] = "private-build" },
                 "bash" => new Dictionary<string, object?> { ["command"] = ": > rejected.txt" },
                 _ => patch
@@ -289,6 +291,56 @@ internal static class McpWorkspaceChecks
         }
     }
 
+    private static async Task CheckSearchAsync(ExecutionRuntime.ExecutionSession local, McpSession remote, McpSession sibling,
+        string root, string expectedRoot, CancellationToken token)
+    {
+        const string folder = "资料 A";
+        const string path = folder + "/private-note.txt";
+        const string query = "^private-query [0-9]$";
+        foreach (var directory in new[] { root, expectedRoot })
+        {
+            Directory.CreateDirectory(Path.Combine(directory, folder));
+            await File.WriteAllTextAsync(Path.Combine(directory, path), "title\nprivate-Query 1\nend\nprivate-Query 2", token);
+        }
+
+        var paths = McpSession.Data(await remote.CallAsync("find_files", new()
+        {
+            ["directory"] = folder,
+            ["name"] = "NOTE",
+            ["glob"] = "*.txt",
+            ["max_depth"] = 0
+        }, token));
+        var found = await local.FindFiles(new(folder, "NOTE", "*.txt", 0), token).Completion;
+        Assert(found.Value?.Paths is [path]
+            && JsonElement.DeepEquals(paths, JsonSerializer.SerializeToElement(found.Value, JsonSerializerOptions.Web)),
+            "Both clients find the same workspace-relative path under a Unicode directory.");
+
+        var hits = McpSession.Data(await remote.CallAsync("search_text", new()
+        {
+            ["query"] = query,
+            ["directory"] = folder,
+            ["glob"] = "*.txt",
+            ["regex"] = true,
+            ["case_sensitive"] = false,
+            ["context_lines"] = 1,
+            ["limit"] = 1
+        }, token));
+        var search = await local.SearchText(new(query, folder, "*.txt", Regex: true, CaseSensitive: false,
+            ContextLines: 1, Limit: 1), token).Completion;
+        Assert(search.Value is { Matches: [{ Path: path, Line: 2, StartLine: 1 }], Truncated: true }
+            && JsonElement.DeepEquals(hits, JsonSerializer.SerializeToElement(search.Value, JsonSerializerOptions.Web)),
+            "The wire result preserves matching line, context and the output limit.");
+        var hit = hits.GetProperty("matches")[0];
+        var line = hit.GetProperty("line").GetInt32();
+        Assert((await ReadAsync(remote, hit.GetProperty("path").GetString()!, token, line, line)).Content == "private-Query 1\n",
+            "The client can preview the exact matching line using the same session.");
+        var other = McpSession.Data(await sibling.CallAsync("search_text", new() { ["query"] = "private-Query" }, token));
+        Assert(other.GetProperty("matches").GetArrayLength() == 0, "A sibling worktree cannot find this session's file.");
+        Rejected(await (remote with { Workspace = sibling.Workspace }).CallAsync("find_files", [], token));
+        Rejected(await remote.CallAsync("search_text", new() { ["query"] = "(", ["regex"] = true }, token));
+        Rejected(await remote.CallAsync("find_files", new() { ["directory"] = ".." }, token));
+    }
+
     private static async Task CheckParityAsync(DirectoryInfo fixture, WorkspaceFixture roots, McpSession a, McpSession b,
         Guid run, McpRuntime runtime, CancellationToken token)
     {
@@ -302,6 +354,8 @@ internal static class McpWorkspaceChecks
         })
         {
             var local = await direct.OpenAsync(Repo, workspace, new("script"), SessionAccess.Bash | SessionAccess.Patch, token);
+            if (workspace == First)
+                await CheckSearchAsync(local, session, b, root, expectedRoot, token);
             var input = await local.ReadFile("target.txt", token: token).Completion;
             Assert(input.Value!.File == await ReadAsync(session, "target.txt", token), "Both clients read identical input.");
             var preview = await local.ApplyPatch(patch, true, token).Completion;

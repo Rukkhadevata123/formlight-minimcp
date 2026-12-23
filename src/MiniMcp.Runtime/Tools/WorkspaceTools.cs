@@ -14,6 +14,9 @@ namespace MiniMcp.Tools;
 internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfiguration configuration)
 {
     private const string Binding = "Use project_id, workspace_id and session_id returned by open_session for this task. ";
+    private const string SearchScope = "directory is workspace-relative. glob matches file names or paths under directory "
+        + "using *, ? and **/. Hidden entries, build folders and files over 256 KiB are excluded. "
+        + "Check skipped, scanLimited and truncated for partial results.";
 
     [McpServerTool(Name = "list_projects", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
     [Description("List registered projects and their workspaces. Choose an available workspace, asking the user if ambiguous, then call open_session.")]
@@ -75,6 +78,31 @@ internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfigurat
     {
         return ExecuteAsync(request, project_id, workspace_id, session_id,
             session => session.Bash(command, workdir, timeout_seconds, token));
+    }
+
+    [McpServerTool(Name = "find_files", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true,
+        OutputSchemaType = typeof(ToolOutput<FileMatches>))]
+    [Description(Binding + "Find workspace-relative paths. name matches a case-insensitive path substring. "
+        + "max_depth (0..64) counts subdirectories, 0 for direct children. limit 1..200 (default 100). " + SearchScope)]
+    public Task<CallToolResult> FindFiles(string project_id, string workspace_id, string session_id,
+        ToolRequest request, CancellationToken token, string directory = ".", string? name = null, string? glob = null,
+        int? max_depth = null, int limit = 100)
+    {
+        return ExecuteAsync(request, project_id, workspace_id, session_id,
+            session => session.FindFiles(new(directory, name, glob, max_depth, limit), token));
+    }
+
+    [McpServerTool(Name = "search_text", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true,
+        OutputSchemaType = typeof(ToolOutput<TextMatches>))]
+    [Description(Binding + "Search current workspace UTF-8 text line by line. query is a case-sensitive literal by default. "
+        + "Set regex=true for a .NET non-backtracking pattern. context_lines 0..5 on each side, limit 1..200 (default 50). "
+        + "Matches have path, 1-based line and startLine, content and clipped. Use read_file for more context. " + SearchScope)]
+    public Task<CallToolResult> SearchText(string project_id, string workspace_id, string session_id, string query,
+        ToolRequest request, CancellationToken token, string directory = ".", string? glob = null, bool regex = false,
+        bool case_sensitive = true, int context_lines = 0, int limit = 50)
+    {
+        return ExecuteAsync(request, project_id, workspace_id, session_id,
+            session => session.SearchText(new(query, directory, glob, regex, case_sensitive, context_lines, limit), token));
     }
 
     [McpServerTool(Name = "read_file", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true,

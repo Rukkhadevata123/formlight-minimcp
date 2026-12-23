@@ -77,7 +77,11 @@ function Save-DocumentationScreenshots($Tab, [string]$RunId) {
     Assert-Check ($style.content.EndsWith("Use short headings.`n")) 'The handbook skill was not opened.'
     Open-McpWorkSession notes main
     $script:demoHandles += $script:workSession.session_id
-    $null = Invoke-McpTool read_file @{path='preferences.json'}
+    $files = Invoke-McpTool find_files @{glob='*.json'}
+    $hits = Invoke-McpTool search_text @{glob='*.json';query='language'}
+    Assert-Check ($files.paths[0] -ceq 'preferences.json' -and $hits.matches[0].path -ceq $files.paths[0] -and
+        $hits.matches[0].line -eq 2) 'The preference file and language setting were not found.'
+    $null = Invoke-McpTool read_file @{path=$files.paths[0]}
     $patch = (@'
 *** Begin Patch
 *** Update File: preferences.json

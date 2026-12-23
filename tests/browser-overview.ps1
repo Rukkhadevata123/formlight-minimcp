@@ -206,19 +206,24 @@ Write-Output 'PASS management stays active after stop; restarting creates a new 
 $null = Invoke-McpTool 'bash' @{ command = 'printf private-command-output; exit 7' }
 $patch = "*** Begin Patch`n*** Add File: private-path.txt`n+private-patch-content`n*** End Patch"
 $applied = Submit-ReviewedPatch $patch
+$found = Invoke-McpTool 'find_files' @{ name = 'private-path' }
+$hits = Invoke-McpTool 'search_text' @{ query = 'private-patch-content' }
+Assert-Check ($found.paths.Count -eq 1 -and $found.paths[0] -ceq 'private-path.txt' -and
+    $hits.matches.Count -eq 1 -and $hits.matches[0].path -ceq $found.paths[0] -and $hits.matches[0].line -eq 1) 'Search missed the new file.'
 $null = Invoke-McpTool 'read_file' @{ path = 'private-missing-file' } -ExpectError
 $null = Invoke-Cdp $c.Socket 'Page.navigate' @{ url = "$webUrl/logs?runId=$newRunId" }
 $export = Wait-Page $c 'document.querySelector("a[download]") && decodeURIComponent(document.querySelector("a[download]").href.split(",")[1])' 'run log export'
-$calls = @($export -split '\r?\n' | Where-Object { $_ -match ' (read_file|bash|apply_patch) · ' })
-Assert-Check ($calls.Count -eq 5) 'Expected one completion per tool call in this run.'
+$calls = @($export -split '\r?\n' | Where-Object { $_ -match ' (read_file|bash|apply_patch|find_files|search_text) · ' })
 $outcomes = @('read_file · \d+ ms · 成功', 'bash · \d+ ms · 退出码 7', 'apply_patch · \d+ ms · 预演 · 1 个文件',
-    "apply_patch · \d+ ms · 已提交 · 1 个文件 · changeId=$($applied.commit.changeId)", 'read_file · \d+ ms · 失败')
+    "apply_patch · \d+ ms · 已提交 · 1 个文件 · changeId=$($applied.commit.changeId)",
+    'find_files · \d+ ms · 成功', 'search_text · \d+ ms · 成功', 'read_file · \d+ ms · 失败')
+Assert-Check ($calls.Count -eq $outcomes.Count) 'Expected one completion per tool call in this run.'
 for ($i = 0; $i -lt $calls.Count; $i++) {
     Assert-Check ($calls[$i].Contains($newRunId) -and $calls[$i] -match $outcomes[$i]) "Unexpected tool summary at index $i."
 }
 Assert-Check ($export -notmatch 'private-|sample\.txt|second|printf|Begin Patch') 'Private tool inputs or output reached the exported log.'
 Assert-Check ($export.Contains('open_session') -and $export.Contains('default/main') -and !$export.Contains($script:workSession.session_id)) 'Session logs must identify only the workspace.'
-Write-Output 'PASS run-filtered tool summaries and redacted log export'
+Write-Output 'PASS find_files and search_text on a committed file, run-filtered tool summaries and redacted log export'
 
 Test-BashCommandCards $c $project $newRunId
 Test-SignInCookieLifecycle $primaryHost $extraPort
