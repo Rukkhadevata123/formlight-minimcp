@@ -19,8 +19,8 @@ dotnet run --project tests/MiniMcp.ProtocolChecks -c Release --no-build -- --fil
 
 | `--filter` | 覆盖范围 |
 | --- | --- |
-| `read_file` | 真实 HTTP 本机 Bearer 认证、Host 与 Origin 校验、六工具发现、指定行范围读取及工具错误后的继续调用 |
-| `mcp_sessions` | 跨项目和双 worktree 同端点并行、参数清单、身份及对话错配、旧调用拒绝、C# 与 SDK 结果对照、双客户端并发、换客户端续用和同名工作区换目录后重启失效 |
+| `read_file` | 真实 HTTP 本机 Bearer 认证、Host 与 Origin 校验、八个工具的发现、指定行范围读取及工具错误后的继续调用 |
+| `mcp_sessions` | 跨项目和双 worktree 同端点并行、参数清单、项目技能的按需读取与目录刷新、身份及对话错配、旧调用拒绝、C# 与 SDK 结果对照、双客户端并发、换客户端续用和同名工作区换目录后重启失效 |
 | `bash` | Git 与文本搜索、工作目录校验、双流截断、超时、客户端取消、停服及子进程组 / Job Object 清理 |
 | `configuration` | v3 路径与凭据边界、ID 和目录冲突、Git 归属与无效 worktree、旧格式拒绝、修订冲突、不同端口下的写入互斥 |
 | `apply_patch` | SDK 预演、跨会话误用、删除前外部改动导致整批冲突且无记录、重新预演后提交、BOM 和行尾、Linux 权限、移动、删除与恢复前文件或备份变化检测 |
@@ -101,4 +101,4 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -Configuration Release -Publishe
 pwsh -NoProfile -File ./tests/browser-check.ps1 -Configuration Release -ScreenshotDirectory ./artifacts/docs-shots
 ```
 
-`browser-screenshots.ps1` 使用[双项目示例](../examples/settings.multi.json)、临时仓库、随机端口和一次性凭据。它通过 MCP 实际读取文件、预演和提交补丁，发起两次 Bash 调用并从概览取消排队的一次。Chrome 按 1366 像素宽和 2 倍像素密度拍摄浅色与深色概览、排队状态、日志筛选、设置、Git worktree 创建和恢复预览。截图前将页面中的本机账号和临时路径替换为示例值，检查敏感内容和布局溢出。检查生成的七张 PNG 后再更新 `docs/images/`。图片索引见[管理页截图](screenshots.md)。
+`browser-screenshots.ps1` 使用[双项目示例](../examples/settings.multi.json)、临时仓库、随机端口和一次性凭据。它通过 MCP 实际读取项目技能与普通文件、预演和提交补丁，发起两次 Bash 调用并从概览取消排队的一次。Chrome 按 1366 像素宽和 2 倍像素密度拍摄浅色与深色概览、排队状态、日志筛选、设置、Git worktree 创建和恢复预览。截图前将页面中的本机账号和临时路径替换为示例值，检查敏感内容和布局溢出。检查生成的七张 PNG 后再更新 `docs/images/`。图片索引见[管理页截图](screenshots.md)。

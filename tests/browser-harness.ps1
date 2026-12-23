@@ -180,7 +180,8 @@ function Open-Tab {
 }
 
 function Invoke-McpTool([string]$Name, [hashtable]$Arguments, [switch]$ExpectError, [switch]$Background) {
-    if ($Name -in 'read_file', 'bash', 'apply_patch') {
+    $bound = $Name -in 'read_file', 'list_skills', 'read_skill', 'bash', 'apply_patch'
+    if ($bound) {
         $Arguments = @{
             project_id = $script:workSession.project_id
             workspace_id = $script:workSession.workspace_id
@@ -216,7 +217,7 @@ function Invoke-McpTool([string]$Name, [hashtable]$Arguments, [switch]$ExpectErr
     $line = ($response.Content -split '\r?\n' | Where-Object { $_.StartsWith('data: ') } | Select-Object -First 1)
     $result = if ($line) { $line.Substring(6) | ConvertFrom-Json } else { $response.Content | ConvertFrom-Json }
     Assert-Check ($null -ne $result.result -and [bool]$result.result.isError -eq $ExpectError.IsPresent) "Unexpected MCP result for $Name."
-    if ($Name -in 'read_file', 'bash', 'apply_patch') {
+    if ($bound) {
         return $result.result.structuredContent.data
     }
     return $result.result.structuredContent

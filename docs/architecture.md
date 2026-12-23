@@ -9,7 +9,7 @@ CLI 和 Blazor 管理页都通过 `MiniMcp.Runtime` 启动服务，直接在进�
 ```sh
 git clone https://github.com/Rukkhadevata123/formlight-minimcp.git
 git clone https://github.com/Rukkhadevata123/formlight-execution.git
-git -C formlight-execution checkout --detach b0b52578311fc38363cc7fb140a6501b799b5816
+git -C formlight-execution checkout --detach 1be6ac3f69c878d2438bff53cc202fbb19327986
 cd formlight-minimcp
 dotnet build MiniMcp.slnx -c Release
 dotnet run --project tests/MiniMcp.ProtocolChecks -c Release --no-build -- --filter mcp_sessions
@@ -40,7 +40,9 @@ MiniMcp 运行时会申请清单里所有工作区的写入权。Agent Web 在�
 
 两者各自管理配置、凭据和历史。查找补丁时使用原宿主的恢复目录。遇到不确定的写入，先核对[恢复记录](security.md)和实际文件。
 
-MiniMcp 2.2.0 的 [`apply_patch`](usage.md#apply_patch) 在预演时返回执行库生成的版本，在写入时转交可选的 `expected_revision`。Agent 另外为模型维护当轮一次性的 `preview_id`，由适配器传递实际版本。它的 `commit_patch` 属于 Agent 工具集，MiniMcp 客户端仍然只需调用 `apply_patch`。
+两个宿主共用 Execution 的 [SkillDirectory](https://github.com/Rukkhadevata123/formlight-execution/blob/1be6ac3f69c878d2438bff53cc202fbb19327986/src/Formlight.Execution/SkillDirectory.cs)。MiniMcp 仅提供会话绑定的[项目技能](usage.md#list_skills)，无需通过 Bash 探测目录。Agent 负责合并自己的全局技能、处理同名覆盖并按本轮预算选择可见条目。
+
+MiniMcp 的 [`apply_patch`](usage.md#apply_patch) 在预演时返回执行库生成的版本，在写入时转交可选的 `expected_revision`。Agent 另外为模型维护当轮一次性的 `preview_id`，由适配器传递实际版本。它的 `commit_patch` 属于 Agent 工具集，MiniMcp 客户端仍然只需调用 `apply_patch`。
 
 ## 实现参考
 

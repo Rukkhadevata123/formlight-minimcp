@@ -24,7 +24,8 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
     {
         var tools = await client.ListToolsAsync(cancellationToken: token);
         Assert(tools.Select(tool => tool.Name).Order().SequenceEqual(
-            ["apply_patch", "bash", "close_session", "list_projects", "open_session", "read_file"]), "The catalog has six tools.");
+            ["apply_patch", "bash", "close_session", "list_projects", "list_skills", "open_session", "read_file", "read_skill"]),
+            "The catalog contains the session, execution and project skill tools.");
         foreach (var tool in tools)
         {
             var schema = tool.ProtocolTool.InputSchema;
@@ -35,6 +36,8 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
                 "list_projects" => [],
                 "open_session" => ["project_id", "workspace_id"],
                 "close_session" => ["session_id"],
+                "list_skills" => ["project_id", "session_id", "workspace_id"],
+                "read_skill" => ["name", "project_id", "session_id", "workspace_id"],
                 "read_file" => ["path", "project_id", "session_id", "workspace_id"],
                 "bash" => ["command", "project_id", "session_id", "workspace_id"],
                 _ => ["patch", "project_id", "session_id", "workspace_id"]
@@ -42,6 +45,7 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
             string[] optional = tool.Name switch
             {
                 "read_file" => ["start_line", "end_line"],
+                "read_skill" => ["file"],
                 "bash" => ["workdir", "timeout_seconds"],
                 "apply_patch" => ["dry_run", "expected_revision"],
                 _ => []

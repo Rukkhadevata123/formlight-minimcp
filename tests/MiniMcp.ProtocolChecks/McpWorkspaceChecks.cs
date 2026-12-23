@@ -54,6 +54,7 @@ internal static class McpWorkspaceChecks
             var reads = await Task.WhenAll(ReadAsync(first, "README.md", token, 2, 2), ReadAsync(peerSession, "README.md", token, 2, 2));
             Assert(reads[0].Content == "甲\r\n" && reads[1].Content == "丙\r\n", "Two SDK clients read different projects on the same endpoint.");
             await CheckReadsAsync(first, second, peerSession, token);
+            await CheckSkillsAsync(first, second, roots.FirstRoot, token);
             _ = Structured(await peerSession.CloseAsync(token));
             await CheckDenialsAsync(runtime, roots, first, plain, config, token, otherUser);
             await CheckParallelAsync(runtime, roots, first, second, plain, token);
@@ -85,6 +86,7 @@ internal static class McpWorkspaceChecks
         var log = string.Join('\n', logs);
         Assert(logs.All(line => line.StartsWith(run.ToString("D"), StringComparison.Ordinal))
             && log.Contains("open_session") && log.Contains("close_session") && log.Contains("list_projects")
+            && log.Contains("list_skills") && log.Contains("read_skill")
             && log.Contains("repo/first") && log.Contains("changeId=") && log.Contains("callId=")
             && !log.Contains("private-") && !log.Contains("target.txt") && !log.Contains("printf")
             && !log.Contains(roots.FirstRoot) && !log.Contains(first.Id.ToString()) && !log.Contains(second.Id.ToString()),
@@ -156,11 +158,13 @@ internal static class McpWorkspaceChecks
         Rejected(await plain.Client.CallToolAsync("apply_patch", malformed, cancellationToken: token));
         Assert((await ReadAsync(plain with { Conversation = "later" }, "README.md", token)).TotalLines == 3,
             "An unbound conversation can reconnect with optional metadata.");
-        foreach (var name in new[] { "read_file", "bash", "apply_patch" })
+        foreach (var name in new[] { "read_file", "list_skills", "read_skill", "bash", "apply_patch" })
         {
             var args = name switch
             {
                 "read_file" => new Dictionary<string, object?> { ["path"] = "README.md" },
+                "list_skills" => [],
+                "read_skill" => new Dictionary<string, object?> { ["name"] = "private-build" },
                 "bash" => new Dictionary<string, object?> { ["command"] = ": > rejected.txt" },
                 _ => patch
             };
@@ -213,6 +217,39 @@ internal static class McpWorkspaceChecks
             var read = await ReadAsync(session, "README.md", token, 2, 2);
             Assert(read == new ReadResult("README.md", 2, 2, 3, false, expected + "\r\n"), "Interleaved reads stay bound.");
         }
+    }
+
+    private static async Task CheckSkillsAsync(McpSession first, McpSession second, string root, CancellationToken token)
+    {
+        const string skill = "private-build";
+        const string body = "---\nname: private-build\ndescription: private-description\n---\nprivate-body";
+        const string reference = "references/说明.txt";
+        var folder = Directory.CreateDirectory(Path.Combine(root, ".agents", "skills", skill));
+        folder.CreateSubdirectory("references");
+        await File.WriteAllTextAsync(Path.Combine(folder.FullName, "SKILL.md"), body, token);
+        await File.WriteAllTextAsync(Path.Combine(folder.FullName, reference), "private-guide", token);
+        var doc = new Dictionary<string, object?> { ["name"] = skill, ["file"] = reference };
+        Rejected(await first.CallAsync("read_file", new() { ["path"] = $".agents/skills/{skill}/SKILL.md" }, token));
+        Rejected(await (first with { Conversation = null }).CallAsync("list_skills", [], token));
+        var index = McpSession.Data(await first.CallAsync("list_skills", [], token));
+        Assert(JsonElement.DeepEquals(index, JsonSerializer.SerializeToElement(new
+        {
+            skills = new[] { new { name = skill, description = "private-description" } },
+            invalid = 0,
+            tooMany = false
+        })), "Discovery returns only project metadata.");
+        Assert(McpSession.Data(await second.CallAsync("list_skills", [], token)).GetProperty("skills").GetArrayLength() == 0,
+            "The sibling worktree has its own index.");
+        Rejected(await first.CallAsync("read_skill", doc, token));
+        var main = McpSession.Data(await first.CallAsync("read_skill", new() { ["name"] = skill }, token));
+        var guide = McpSession.Data(await first.CallAsync("read_skill", doc, token));
+        Assert(main.Deserialize<SkillFile>(JsonSerializerOptions.Web) == new SkillFile(skill, "private-description", "SKILL.md", body)
+            && guide.Deserialize<SkillFile>(JsonSerializerOptions.Web) == new SkillFile(skill, "private-description", reference, "private-guide"),
+            "The client sees the default document and an explicitly requested reference.");
+        Rejected(await (first with { Conversation = null }).CallAsync("read_skill", doc, token));
+        Rejected(await first.CallAsync("read_skill", new() { ["name"] = skill, ["file"] = "../outside.md" }, token));
+        await first.CallAsync("list_skills", [], token);
+        Rejected(await first.CallAsync("read_skill", doc, token));
     }
 
     private static async Task CheckParallelAsync(McpRuntime runtime, WorkspaceFixture roots, McpSession a, McpSession b,

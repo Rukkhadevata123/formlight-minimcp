@@ -119,7 +119,8 @@ flowchart TD
 
 1. 在 [ChatGPT Plugins / Connectors](https://chatgpt.com/plugins) 中添加自定义 MCP 服务器，填写名称，Server URL 填 `https://mcp.example.com/mcp`，认证方式选择 **OAuth**。具体入口与权限以 [OpenAI 自定义 MCP 指南](https://developers.openai.com/api/docs/guides/custom-mcp-server)为准。
 2. 根据连接页面显示的回调地址补全第 3 步的 **Allowed redirect URIs**，完成 OAuth 授权。在个人或工作区插件列表中安装创建好的插件，然后在对话里选用它。
-3. 确认客户端已刷新工具清单，能看到六个工具。调用 `list_projects` 并用返回的项目和工作区 ID 调用 `open_session`。后续三个执行工具都要带上 `project_id`、`workspace_id` 和 `session_id`。
+3. 确认客户端已刷新工具清单，能看到八个工具。调用 `list_projects` 并用返回的项目和工作区 ID 调用 `open_session`。以下调用都要带上 `project_id`、`workspace_id` 和 `session_id`。
+   - 调用 `list_skills`。如项目有技能，用 `read_skill` 按名打开正文，确认只返回当前工作区的内容。
    - 调用 `read_file` 读取测试文件指定行范围，核对正文与行号。
    - 调用 `bash` 执行简单只读命令（例如列目录或 `git status`），核对 `stdout`、`stderr` 与 `exitCode`。
    - 先以 `dry_run=true` 调用 `apply_patch`，检查完整差异。用同一会话提交原补丁，给 `expected_revision` 传入预演返回的 `data.revision`。随后在本机打开 MiniMcp 网页端的**修改记录**页，查看完整反向预览并按需确认恢复。

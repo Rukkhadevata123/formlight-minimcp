@@ -9,6 +9,9 @@ function Initialize-ScreenshotProjects {
         [IO.File]::WriteAllText((Join-Path $root 'README.md'), "# $name`n`nGetting started`n")
     }
     $notes = $fixture.CreateSubdirectory('notes')
+    $skill = $fixture.CreateSubdirectory('handbook/.agents/skills/style')
+    [IO.File]::WriteAllText((Join-Path $skill.FullName 'SKILL.md'),
+        "---`nname: style`ndescription: Handbook style`n---`nUse short headings.`n")
     git -C $notes.FullName add README.md
     if ($LASTEXITCODE) { throw 'Cannot stage the sample README.' }
     git -C $notes.FullName -c user.name=Fixture -c user.email=test@example.invalid commit -q -m 'Initial notes'
@@ -68,7 +71,10 @@ function Save-ConsolePage($Tab, [string]$Name, [string]$Theme = 'light') {
 function Save-DocumentationScreenshots($Tab, [string]$RunId) {
     Open-McpWorkSession handbook main
     $script:demoHandles = @($script:workSession.session_id)
-    $null = Invoke-McpTool read_file @{path='README.md'}
+    $index = Invoke-McpTool list_skills @{}
+    Assert-Check ($index.skills[0].name -ceq 'style') 'The handbook skill was not listed.'
+    $style = Invoke-McpTool read_skill @{name='style'}
+    Assert-Check ($style.content.EndsWith("Use short headings.`n")) 'The handbook skill was not opened.'
     Open-McpWorkSession notes main
     $script:demoHandles += $script:workSession.session_id
     $null = Invoke-McpTool read_file @{path='preferences.json'}

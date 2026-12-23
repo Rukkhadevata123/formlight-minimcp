@@ -1,6 +1,6 @@
 # 使用指南
 
-MiniMcp 提供 **CLI** 与 **Blazor 浏览器管理页**两种运行方式，两者共享同一套 v3 配置与 Runtime 内核。Agent 对话发生在外部 MCP 客户端，MiniMcp 向已认证客户端提供三个会话工具和三个执行工具，所有者可在本机查看运行状态、日志和恢复记录。
+MiniMcp 提供 **CLI** 与 **Blazor 浏览器管理页**两种运行方式，两者共享同一套 v3 配置与 Runtime 内核。Agent 对话发生在外部 MCP 客户端，MiniMcp 向已认证客户端提供会话、项目技能和执行工具，所有者可在本机查看运行状态、日志和恢复记录。
 
 ## 1. CLI 使用方式
 
@@ -123,6 +123,7 @@ minimcp run [--config <path>]
 | --- | --- | --- | --- |
 | 会话工具 | 信息 / 错误 | `open_session · 12 ms · 成功 · default/main · 会话 #2` | 会话句柄、对话标识与认证身份 |
 | `read_file` | 信息 / 错误 | `read_file · 9 ms · 成功`（失败或已取消时分别标记） | 文件路径与正文 |
+| `list_skills` / `read_skill` | 信息 / 错误 | `read_skill · 6 ms · 成功` | 技能名称、说明、资料路径与正文 |
 | `bash` | 信息 / 错误 | `bash · 73 ms · 退出码 0`（超时记为错误 `超时`） | 命令正文与 stdout/stderr |
 | `apply_patch` | 信息 / 错误 | `apply_patch · 20 ms · 预演 · 2 个文件` / `apply_patch · 158 ms · 已提交 · 2 个文件 · changeId=<UUID>` | 补丁原文与文件路径 |
 | 受管隧道 | 信息 / 警告 / 错误 | `cloudflared · 已连接 Cloudflare 边缘节点 · 连接 #0 · quic` | URL、请求头、凭据与原始输出 |
@@ -137,7 +138,7 @@ minimcp run [--config <path>]
 
 ### 建立和关闭会话
 
-连接后确认客户端发现了六个工具。每个对话独立打开工作会话并保存返回的标识。HTTP 连接断开后可以在同一服务实例上续用仍有效的会话。换任务、换工作区或重启服务后重新打开会话。
+连接后确认客户端发现了八个工具。每个对话独立打开工作会话并保存返回的标识。HTTP 连接断开后可以在同一服务实例上续用仍有效的会话。换任务、换工作区或重启服务后重新打开会话。
 
 ### `list_projects`
 
@@ -149,7 +150,7 @@ minimcp run [--config <path>]
 
 调用 `open_session` 时传入 `{"project_id":"default","workspace_id":"main"}`。保存返回的 `project_id`、`workspace_id` 和 `session_id`。
 
-每次调用 `read_file`、`bash` 或 `apply_patch` 都带上这三项必填参数。下方各工具的表格列出额外的业务参数。文件路径相对于工作区根目录，使用 `/` 分隔。
+每次调用 `list_skills`、`read_skill`、`read_file`、`bash` 或 `apply_patch` 都要带上这三个标识。各工具的其他参数见下文。路径用 `/` 分隔。
 
 例如，以下是读取 README 开头的 `read_file` 参数。把示例 UUID 替换成上一步实际返回的值。
 
@@ -164,13 +165,43 @@ minimcp run [--config <path>]
 }
 ```
 
-三个执行工具在 `structuredContent` 中返回目标项目和工作区、`callId`、`outcome`、进程清理状态 `cleanup`，以及下文所列的业务字段 `data`。Bash 非零退出仍返回 `Completed`，需检查 `data.exitCode`。超时返回 `TimedOut` 和已捕获输出。执行层拒绝或失败时，`isError` 为真，错误文本带分类，可以从 `_meta["minimcp/outcome"]` 和 `_meta["minimcp/cleanup"]` 读取分类与清理状态。已经分配调用 ID 的错误还会带上 `_meta["minimcp/callId"]`。客户端可能把工具错误包装成异常，请单独保留同批其他调用的结果。若已产生补丁记录，`_meta["minimcp/patch"]` 可用于核对变更 ID、文件状态与清单验证结果。
+上述五个工具在 `structuredContent` 中返回目标项目和工作区、`callId`、`outcome`、进程清理状态 `cleanup`，以及下文所列的业务字段 `data`。Bash 非零退出仍返回 `Completed`，需检查 `data.exitCode`。超时返回 `TimedOut` 和已捕获输出。执行层拒绝或失败时，`isError` 为真，错误文本带分类，可以从 `_meta["minimcp/outcome"]` 和 `_meta["minimcp/cleanup"]` 读取分类与清理状态。已经分配调用 ID 的错误还会带上 `_meta["minimcp/callId"]`。客户端可能把工具错误包装成异常，请单独保留同批其他调用的结果。若已产生补丁记录，`_meta["minimcp/patch"]` 可用于核对变更 ID、文件状态与清单验证结果。
 
 每个运行实例最多保留 128 个工作会话，连续空闲 30 分钟后失效。服务重启后旧句柄全部失效。缺少或错配标识会被拒绝。遇到身份或工作区变化时先核对目标，再重新建立会话。写入结果不确定时先检查文件与原恢复目录，避免重复提交。
 
 ### `close_session`
 
 结束任务时仅传入 `session_id`。服务取消该会话中排队的工作和运行中的 Bash，等待已开始的文件安装收尾，保留工作区文件。其他会话继续执行。
+
+### `list_skills`
+
+只需传入三个会话标识。服务读取工作区下 `.agents/skills/<名称>/SKILL.md` 的头部，按名称排序。返回的 `data.skills` 每项仅含 `name` 和 `description`。`data.invalid` 表示跳过的无效项数。缺少技能目录时列表为空。直属子目录超过 128 个时，整份列表为空且 `data.tooMany` 为真。
+
+例如，将以下内容保存为工作区的 `.agents/skills/build/SKILL.md`。名称要与目录名一致，使用小写英文字母、数字和连字符，最多 64 个字符，连字符不可连续或放在首尾。头部需在前 4 KiB 内结束，说明最多 1,024 个 UTF-16 代码单元。
+
+```markdown
+---
+name: build
+description: 查看本项目的构建步骤
+---
+先查看 references/checks.md 里的测试说明。
+```
+
+### `read_skill`
+
+在调用 `list_skills` 的同一会话内，给三个标识加上 `"name": "build"` 读取正文。确认需要更多资料时再指定 `file`。路径相对于这一项的技能目录。以下示例假设资料文件存在，`call` 返回工具的 `structuredContent`，遇到错误即停止。
+
+```js
+const session = { project_id, workspace_id, session_id };
+const { data } = await call("list_skills", session);
+if (data.skills.some(skill => skill.name === "build")) {
+  const args = { ...session, name: "build" };
+  const main = await call("read_skill", args);
+  const guide = await call("read_skill", { ...args, file: "references/checks.md" });
+}
+```
+
+返回的 `data` 含 `name`、`description`、`file` 与 `content`。只读 UTF-8 的 `.md` 和 `.txt` 文件，每份上限 64 KiB。重新列目录会清除该会话的已读状态，读取资料前需要再次打开对应的 `SKILL.md`。如果说明变化导致 `Conflict`，请重新列目录并核对内容。
 
 ### `read_file`
 
