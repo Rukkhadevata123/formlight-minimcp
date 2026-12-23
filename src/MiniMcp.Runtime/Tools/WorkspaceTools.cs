@@ -82,7 +82,7 @@ internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfigurat
 
     [McpServerTool(Name = "find_files", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true,
         OutputSchemaType = typeof(ToolOutput<FileMatches>))]
-    [Description(Binding + "Find workspace-relative paths. name matches a case-insensitive path substring. "
+    [Description(Binding + "Find workspace-relative paths, including empty files. name matches a case-insensitive path substring. "
         + "max_depth (0..64) counts subdirectories, 0 for direct children. limit 1..200 (default 100). " + SearchScope)]
     public Task<CallToolResult> FindFiles(string project_id, string workspace_id, string session_id,
         ToolRequest request, CancellationToken token, string directory = ".", string? name = null, string? glob = null,
@@ -94,7 +94,7 @@ internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfigurat
 
     [McpServerTool(Name = "search_text", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true,
         OutputSchemaType = typeof(ToolOutput<TextMatches>))]
-    [Description(Binding + "Search current workspace UTF-8 text line by line. query is a case-sensitive literal by default. "
+    [Description(Binding + "Search workspace UTF-8 text line by line. Empty files count as skipped. query is a case-sensitive literal by default. "
         + "Set regex=true for a .NET non-backtracking pattern. context_lines 0..5 on each side, limit 1..200 (default 50). "
         + "Matches have path, 1-based line and startLine, content and clipped. Use read_file for more context. " + SearchScope)]
     public Task<CallToolResult> SearchText(string project_id, string workspace_id, string session_id, string query,

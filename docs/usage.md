@@ -190,7 +190,11 @@ description: 查看本项目的构建步骤
 
 ### `read_skill`
 
-在调用 `list_skills` 的同一会话内，给三个标识加上 `"name": "build"` 读取正文。确认需要更多资料时再指定 `file`。路径相对于这一项的技能目录。以下示例假设资料文件存在，`call` 返回工具的 `structuredContent`，遇到错误即停止。
+在调用 `list_skills` 的同一会话内，给三个标识加上 `"name": "build"` 读取正文。确认需要更多资料时再指定 `file`。路径相对于这一项的技能目录。
+
+如果提示尚未列出技能，先调用 `list_skills`。如果提示名称不在当前索引中，请核对返回的名称、`invalid` 和 `tooMany`。空列表也是有效结果，目录未变化时无需重复列举。
+
+以下示例假设资料文件存在，`call` 返回工具的 `structuredContent`，遇到错误即停止。
 
 ```js
 const session = { project_id, workspace_id, session_id };
@@ -216,7 +220,7 @@ if (data.skills.some(skill => skill.name === "build")) {
 | `glob` | 忽略大小写。`*.cs` 匹配任意深度的文件名。带 `/` 时相对于 `directory` 匹配路径，例如 `src/**/Test?.cs` |
 | `limit` | 返回项数上限，1 到 200 |
 
-搜索只查当前工作区，跳过隐藏项、链接、受保护文件以及 `bin`、`obj`、`node_modules`、`build`、`target`、`out`、`dist`、`vendor` 和 `third_party` 目录。候选文件须非空且不超过 256 KiB。每次最多遍历 25,000 个目录项，文本搜索还限制在 4,096 个文件和 32 MiB 内。返回的路径与片段合计最多 16,000 个 UTF-16 代码单元。
+搜索只查当前工作区，跳过隐藏项、链接、受保护文件以及 `bin`、`obj`、`node_modules`、`build`、`target`、`out`、`dist`、`vendor` 和 `third_party` 目录。两个工具都跳过超过 256 KiB 的文件。`find_files` 会列出空文件，`search_text` 会跳过空文件并计入 `skipped`。每次最多遍历 25,000 个目录项，文本搜索还限制在 4,096 个文件和 32 MiB 内。返回的路径与片段合计最多 16,000 个 UTF-16 代码单元。
 
 **判断结果是否完整**　`skipped` 统计无法处理的候选项，如过大或不可读的文件。`scanLimited` 表示达到扫描上限，`truncated` 表示还有匹配项因返回上限被省略。任一情况出现时，都应先缩小搜索范围，再判断是否真的没有匹配项。
 
