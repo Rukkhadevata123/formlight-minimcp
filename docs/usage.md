@@ -265,7 +265,7 @@ if (path) {
 
 ### `bash`
 
-启动一次全新的非交互 Bash（`--noprofile --norc`，标准输入关闭）执行命令，可用于列目录、文本搜索（`rg` / `grep`）、Git 查询或项目构建。
+启动一次全新的非交互 Bash（`--noprofile --norc`，标准输入关闭）执行命令，可用于项目构建、Git 查询或脚本命令；查找文件和搜索文本优先使用 `find_files` 和 `search_text`。
 
 | 参数 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -289,12 +289,12 @@ if (path) {
 | `dry_run` | bool | `false` | `true` 生成完整差异、统计和版本标识，不写入磁盘。`false` 执行备份并提交。 |
 | `expected_revision` | string | 省略 | 提交时传回同一工作会话预演得到的 `data.revision`。预演时不要传。省略时按当前文件执行。 |
 
-**按预演结果提交。** 在 2.2.0 及以上版本，两次调用使用相同的项目、工作区、会话和补丁正文。以下示例中 `call` 返回工具的 `structuredContent`，遇到工具错误立即停止。
+**按预演结果提交。** 预演与提交使用相同的项目、工作区、会话和补丁正文。以下示例中 `call` 返回工具的 `structuredContent`，遇到工具错误立即停止。
 
 ```js
 const args = { project_id, workspace_id, session_id, patch };
 const preview = await call("apply_patch", { ...args, dry_run: true });
-if (!preview.data.revision) throw new Error("请先升级 MiniMcp 并重新预演");
+if (!preview.data.revision) throw new Error("缺少预演版本，请核对服务端版本并重新预演");
 // 在此检查 preview.data.diff，确认后再提交。
 const result = await call("apply_patch", {
   ...args, expected_revision: preview.data.revision
@@ -302,7 +302,7 @@ const result = await call("apply_patch", {
 console.log(result.data.commit.changeId);
 ```
 
-预演不会锁住文件。收到 `Conflict` 时先读回文件，检查修改来源，必要时更新补丁并重新预演。不要删掉版本参数来重试。旧版 2.1.0 不返回版本，要求核对预演的客户端应停止写入。
+预演不会锁住文件。收到 `Conflict` 时先读回文件，检查修改来源，必要时更新补丁并重新预演。不要删掉版本参数来重试。若旧服务端未返回 `data.revision`，要求核对预演的客户端应停止写入。
 
 下面的补丁会新增 `Greeting.cs`，并将 `README.md` 中唯一一行“旧内容”改为“新内容”。同一批次也支持使用 `*** Move to:` 移动文件或使用 `*** Delete File:` 删除文件。
 

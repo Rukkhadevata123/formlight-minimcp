@@ -4,12 +4,13 @@ CLI 和 Blazor 管理页都通过 `MiniMcp.Runtime` 启动服务，直接在进�
 
 ## 准备同级目录
 
-在空的父目录中执行。已有检出时保留自己的工作区，核对 [CI 使用的 Execution 提交](../.github/workflows/ci-release.yml)。两个产品都要构建时，它们可以共用同一份 `formlight-execution` 源码。
+在空的父目录中执行。已有检出时保留自己的工作区；`formlight-execution` 对应的固定提交以 [CI 工作流](../.github/workflows/ci-release.yml) 中的 `ref` 为准。两个产品都要构建时，它们可以共用同一份 `formlight-execution` 源码。
 
 ```sh
 git clone https://github.com/Rukkhadevata123/formlight-minimcp.git
 git clone https://github.com/Rukkhadevata123/formlight-execution.git
-git -C formlight-execution checkout --detach 4d9d1ae526b64334d830cd830b0e71d6f5cb5938
+# 按 ../.github/workflows/ci-release.yml 中固定的 formlight-execution 提交检出（或直接使用兼容的最新提交）
+git -C formlight-execution checkout --detach <CI 中的 formlight-execution 提交>
 cd formlight-minimcp
 dotnet build MiniMcp.slnx -c Release
 dotnet run --project tests/MiniMcp.ProtocolChecks -c Release --no-build -- --filter mcp_sessions
@@ -42,7 +43,7 @@ MiniMcp 运行时会申请清单里所有工作区的写入权。Agent Web 在�
 
 `find_files` 和 `search_text` 在已绑定的 Execution 会话中以只读方式扫描工作区。每次搜索对应一次调用，沿用现有的身份校验、取消和关闭流程。客户端收到相对路径与行号后，可在同一会话里用 `read_file` [预览引用](usage.md#find_files)。搜索不占 Bash 写锁，扫描期间文件可能变化。
 
-两个宿主共用 Execution 的 [SkillDirectory](https://github.com/Rukkhadevata123/formlight-execution/blob/4d9d1ae526b64334d830cd830b0e71d6f5cb5938/src/Formlight.Execution/SkillDirectory.cs)。MiniMcp 仅提供会话绑定的[项目技能](usage.md#list_skills)，无需通过 Bash 探测目录。Agent 负责合并自己的全局技能、处理同名覆盖并按本轮预算选择可见条目。
+两个宿主共用 Execution 的 [SkillDirectory](https://github.com/Rukkhadevata123/formlight-execution/blob/main/src/Formlight.Execution/SkillDirectory.cs)。MiniMcp 仅提供会话绑定的[项目技能](usage.md#list_skills)，无需通过 Bash 探测目录。Agent 负责合并自己的全局技能、处理同名覆盖并按本轮预算选择可见条目。
 
 MiniMcp 的 [`apply_patch`](usage.md#apply_patch) 在预演时返回执行库生成的版本，在写入时转交可选的 `expected_revision`。Agent 另外为模型维护当轮一次性的 `preview_id`，由适配器传递实际版本。它的 `commit_patch` 属于 Agent 工具集，MiniMcp 客户端仍然只需调用 `apply_patch`。
 

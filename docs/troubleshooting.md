@@ -43,33 +43,25 @@
 - **HTTP `403 Forbidden`**：如果客户端发送了 `Origin`，请核对它与 MCP 请求的协议、主机名和端口是否一致。
 - **`bash` 找不到 `rg` 或 `git`**：每次 `bash` 调用以非交互 `--noprofile --norc` 模式启动，不会加载交互式 `.bashrc` / `.bash_profile`。请确保 `git`、`rg` 等程序位于系统或服务进程的默认 `PATH` 中。
 - **`bash` 返回 `timedOut: true` 或 `outputTruncated: true`**：默认超时 30 秒，可按需提高 `timeout_seconds`（最高 600 秒）；`stdout` 与 `stderr` 各上限 16,000 字符，建议缩小命令输出范围。
-- **客户端缺少工具或提示缺少会话参数**　查找和搜索工具需要 2.4.0 或更高版本。升级后刷新工具清单，调用 `list_projects` 和 `open_session`，再按[使用指南](usage.md)传回三个标识。服务重启后要重新建立会话。
-- **找不到文件或匹配行**　检查当前工作区、`directory`、`glob` 和文本大小写。先核对[搜索范围与限制](usage.md#find_files)，有跳过或截断时缩小目录范围。已知文件路径时可直接尝试 `read_file`。
-- **找不到项目技能**　确认服务已升级到 2.3.0 或更高版本，刷新客户端工具清单。在同一工作会话中用 `list_skills` 检查 `invalid` 和 `tooMany`，再用 `read_skill` 按名读正文。检查[目录名称、头部格式和文件限制](usage.md#list_skills)。
+- **客户端缺少工具或提示缺少会话参数**：若从早期服务端升级，请确认已切换到当前版本并刷新客户端工具清单，再调用 `list_projects` 和 `open_session`，按[使用指南](usage.md)传回三个标识。服务重启后要重新建立会话。
+- **找不到文件或匹配行**：检查当前工作区、`directory`、`glob` 和文本大小写。先核对[搜索范围与限制](usage.md#find_files)，有跳过或截断时缩小目录范围。已知文件路径时可直接尝试 `read_file`。
+- **找不到项目技能**：在同一工作会话中用 `list_skills` 检查 `invalid` 和 `tooMany`，再用 `read_skill` 按名读正文，并核对[目录名称、头部格式和文件限制](usage.md#list_skills)。
 - **怀疑命令卡住或排队过久**。在概览中找到对应工作区，核对共用目录的会话、调用编号和命令。**等待执行**表示正在等工作区写锁，`timeout_seconds` 从取得锁后开始计时。点目标行的**取消调用**可撤掉该次等待，其他会话继续工作。需要并行写入时，可登记独立的 Git worktree。
 - **取消后仍看到修改**。点击概览里的会话编号查看最终结果。Bash 可能已经写入文件，补丁在安装开始后会完成或尝试回滚。有 `changeId` 时点**查看记录**，核对工作区、分支和反向预览。遇到结果待核实或部分失败时，先检查磁盘再决定如何处理。
 - **日志里找不到会话**。显示编号只在一次运行中有效，先选对运行，再核对项目与工作区。宿主只缓存最近 100 条，已被挤出的记录无法从日志页找回。服务重启后，历史补丁可从**修改记录**按原工作区查找。
 
 ## 5. 本机正常，Cloudflare 公网连接失败
 
-先在本机确认服务与网关状态：
-
-```bash
-curl --fail http://127.0.0.1:8000/healthz
-curl -i http://127.0.0.1:8000/mcp
-curl -i https://mcp.example.com/.well-known/oauth-authorization-server
-```
-
-按以下顺序排查：
+先按[远程接入验证命令](cloudflare.md#7-连接-chatgpt-或其他-mcp-客户端并验证)检查本机 `/healthz`、`/mcp` 与公网 OAuth 元数据，再按以下顺序排查：
 
 1. **公网路由目标**：确认 Tunnel 的 Published application 指向 `http://127.0.0.1:<MCP 端口>`（与 `settings.json` 的 `port` 一致，而非管理页端口 `8765`），且域名 DNS 正常。
 2. **OAuth 登录失败**：核对 Access 应用的 **Managed OAuth** 是否已启用、**Allowed redirect URIs** 是否与客户端页面显示的回调地址完全一致，以及登录邮箱是否被 Allow 策略覆盖。
 3. **JWT 校验拒绝（`401`）**：核对 `authentication.team`（只填前缀）、`authentication.audience`（Access 应用的 AUD Tag，而非 Tunnel token）、`authentication.publicOrigin`（仅 HTTPS 根地址，不加 `/mcp`），以及本机系统时间与访问 `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs` 的网络连通性。
-4. **受管隧道诊断与进程退出**。在 CLI 终端或管理页的**运行日志**中按 `RunId` 查找 `cloudflared ·` 开头的条目，可查看连接超时、DNS 解析失败或隧道凭据无效等摘要。连接详情需要支持 JSON 日志的 cloudflared（2025.6.1 或更新版本）。隧道仍在线时，可在 Cloudflare Dashboard 的 **Networking → Tunnels → 对应隧道 → Live logs** 查看实时输出。隧道退出后本机 MCP 仍在运行，修复后可在概览页点击**重试隧道**。若 token 泄漏，请在 Cloudflare 轮换后更新本机 token 文件。
+4. **受管隧道诊断与进程退出**：在运行日志中按 `RunId` 查找 `cloudflared ·` 摘要，或前往 Cloudflare Dashboard 查看该隧道的 **Live logs**（日志规则见[远程配置说明](cloudflare.md#6-配置并启动-minimcp)）。隧道退出不影响本机 MCP 监听器，修复后可在概览页点击**重试隧道**；若 token 泄漏，请在 Cloudflare 轮换后更新本机 token 文件。
 
 ## 6. 补丁被拒绝或恢复出现冲突
 
-- **带版本提交返回 `Conflict`**。检查是否使用原工作会话和原补丁。即使差异片段看起来没变，文件的其他行、权限或移动目标也可能有变化。重新读取并预演。没有 `data.revision` 时，先确认运行的是 2.2.0 或更新版本，并让客户端刷新工具列表。
+- **带版本提交返回 `Conflict`**：检查是否使用原工作会话和原补丁。即使差异片段看起来没变，文件的其他行、权限或移动目标也可能有变化，请重新读取并预演。若旧服务端未返回 `data.revision`，请更新服务端并刷新客户端工具列表。
 
 - **补丁解析或匹配失败**：检查补丁是否以 `*** Begin Patch` / `*** End Patch` 包裹，路径为项目内相对 `/` 路径，且 `@@` 上下文与当前文件内容精确唯一匹配。私密文件、符号链接、超过 256 KiB 的单文件、超过 1 MiB 或 64 个操作的批次，以及超出 256 KiB 预览上限的补丁会被拒绝，请拆分提交。
 - **恢复存储已满或不可用**：恢复目录上限为 1,000 个记录槽位与 1 GiB 字节，程序不会自动删除旧记录。满额或存在目录链接时新补丁与恢复均会受阻，请在确认无需保留旧备份后手工清理恢复目录。
