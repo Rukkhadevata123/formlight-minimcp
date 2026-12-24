@@ -27,7 +27,7 @@ MiniMcp 是运行在 Windows 和 Linux 上的 MCP 服务器。用一个连接，
 | 执行与修改 | `bash` 执行命令，检查退出码和清理状态。`apply_patch` 可预演、核对版本并记录修改 |
 | 结束任务 | `close_session` 取消等待中的操作和运行中的命令，等正在安装的补丁收尾。文件改动会保留 |
 
-**升级到 2.4.1**　停止旧服务，换用新程序目录，沿用现有配置和恢复目录。客户端刷新工具列表后重新打开工作会话。[`find_files`](docs/usage.md#find_files) 现在能找到空文件，[`read_skill`](docs/usage.md#read_skill) 会区分尚未列出技能和名称不在索引中。工具参数不变。
+**升级到 2.4.2**　停止旧服务，换用新程序目录，沿用现有配置和恢复目录。Windows 上的 `bash` 现已保留 `SystemDrive`、`ProgramData` 与 `ALLUSERSPROFILE`，避免部分系统命令在工作区生成字面 `%SystemDrive%` 目录；其余工具参数和协议不变。
 
 **只连接可信客户端。** 通过认证的客户端可以使用全部工具。Bash 拥有服务账号的文件和网络权限。只有通过补丁工具记录的修改才有对应的恢复记录。使用前请了解[安全边界与恢复范围](docs/security.md)。
 
