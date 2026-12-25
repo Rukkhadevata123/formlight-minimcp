@@ -77,11 +77,11 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -Configuration Release -Publishe
 
 ## 发布包验收与 GitHub Release
 
-`CI and Release` 在 Windows 和 Linux 上分别构建框架依赖版与自包含版。两种包都要解压后运行 CLI 和管理页。Linux 检查登录页及其 CSS、JS 和 SVG 图标，Windows 对两种包各跑一次默认浏览器场景，其余场景沿用框架依赖版或专用测试宿主。
+[CI](../.github/workflows/ci.yml) 在 Windows 和 Linux 上分别构建框架依赖版与自包含版。两种包都要解压后运行 CLI 和管理页。Linux 检查登录页及其 CSS、JS 和 SVG 图标，Windows 对两种包各跑一次默认浏览器场景，其余场景沿用框架依赖版或专用测试宿主。
 
 自包含版的两个入口共用 `app/`。打包脚本先独立发布两个程序，再用两份 SHA-256 清单逐项核对合并结果。同名文件内容不同会使打包失败。复测命令见 [Windows 运行](windows.md)和 [Linux 运行与 systemd](linux.md)。
 
-1. 在 [Directory.Build.props](../Directory.Build.props) 设置新版本的 `VersionPrefix`。确认 [CI](../.github/workflows/ci-release.yml) 固定的执行库提交在远端可用。分支构建和手动运行只上传 Actions 产物。
+1. 在 [Directory.Build.props](../Directory.Build.props) 设置新版本的 `VersionPrefix`。确认 [CI](../.github/workflows/ci.yml) 固定的执行库提交在远端可用。分支构建和手动运行只上传 Actions 产物。
 2. 在 [Actions](https://github.com/Rukkhadevata123/formlight-minimcp/actions) 确认同一提交的两个平台都通过。本地用 `git rev-parse HEAD` 核对提交。检查文档中的命令、链接、截图及三份配置示例。
 3. 获准发布后给该提交打新标签并单独推送。以下示例使用 PowerShell，从项目读取正式版本号。已发布的标签不可重复使用。
 
@@ -91,7 +91,7 @@ pwsh -NoProfile -File ./tests/browser-check.ps1 -Configuration Release -Publishe
    if ($LASTEXITCODE -eq 0) { git push origin "refs/tags/v$version" }
    ```
 
-4. 标签推送会重新验证两个平台，通过后创建 [GitHub Release](https://github.com/Rukkhadevata123/formlight-minimcp/releases)。核对两份 ZIP、两份 tar.gz 和含四行的 `SHA256SUMS`。带连字符的标签会标记为预发布。
+4. 标签推送会触发 [Release](../.github/workflows/release.yml) 工作流，校验版本号并直接复用该提交已通过 CI 的双平台产物创建 [GitHub Release](https://github.com/Rukkhadevata123/formlight-minimcp/releases)，无需重复构建和测试。核对两份 ZIP、两份 tar.gz 和含四行的 `SHA256SUMS`。带连字符的标签会标记为预发布。
 
 ## 重新拍摄管理页截图
 

@@ -4,12 +4,12 @@ CLI 和 Blazor 管理页都通过 `MiniMcp.Runtime` 启动服务，直接在进�
 
 ## 准备同级目录
 
-在空的父目录中执行。已有检出时保留自己的工作区；`formlight-execution` 对应的固定提交以 [CI 工作流](../.github/workflows/ci-release.yml) 中的 `ref` 为准。两个产品都要构建时，它们可以共用同一份 `formlight-execution` 源码。
+在空的父目录中执行。已有检出时保留自己的工作区；`formlight-execution` 对应的固定提交以 [CI 工作流](../.github/workflows/ci.yml) 中的 `ref` 为准。两个产品都要构建时，它们可以共用同一份 `formlight-execution` 源码。
 
 ```sh
 git clone https://github.com/Rukkhadevata123/formlight-minimcp.git
 git clone https://github.com/Rukkhadevata123/formlight-execution.git
-# 按 ../.github/workflows/ci-release.yml 中固定的 formlight-execution 提交检出（或直接使用兼容的最新提交）
+# 按 ../.github/workflows/ci.yml 中固定的 formlight-execution 提交检出（或直接使用兼容的最新提交）
 git -C formlight-execution checkout --detach <CI 中的 formlight-execution 提交>
 cd formlight-minimcp
 dotnet build MiniMcp.slnx -c Release
