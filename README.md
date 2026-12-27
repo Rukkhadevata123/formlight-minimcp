@@ -17,13 +17,13 @@ MiniMcp 是运行在 Windows 和 Linux 上的 MCP 服务器。用一个连接，
 
 ![在概览中查看两个项目的独立工作会话](docs/images/overview.png)
 
-## 十个工具
+## 十一个工具
 
 | 操作 | 工具与结果 |
 | --- | --- |
 | 选择目录 | `list_projects` 列出项目、工作区和 Git 状态。`open_session` 打开已有工作区，不切换分支 |
 | 读取项目技能 | `list_skills` 查看工作区的技能名称和说明。`read_skill` 按需读取技能正文和资料 |
-| 查找与读取 | `find_files` 按路径或 glob 找文件。`search_text` 按字面文本或正则表达式找出命中行。`read_file` 分行读 UTF-8 文本 |
+| 查找与读取 | `find_files` 按路径或 glob 找文件。`search_text` 按字面文本或正则表达式找出命中行。`read_file` 分行读 UTF-8 文本。`read_image` 读取 PNG/JPEG/WebP 图片并返回图片块与元数据 |
 | 执行与修改 | `bash` 执行命令，检查退出码和清理状态。`apply_patch` 可预演、核对版本并记录修改 |
 | 结束任务 | `close_session` 取消等待中的操作和运行中的命令，等正在安装的补丁收尾。文件改动会保留 |
 

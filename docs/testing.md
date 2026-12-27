@@ -19,7 +19,7 @@ dotnet run --project tests/MiniMcp.ProtocolChecks -c Release --no-build -- --fil
 
 | `--filter` | 覆盖范围 |
 | --- | --- |
-| `read_file` | 真实 HTTP 本机 Bearer 认证、Host 与 Origin 校验、十个工具的发现、指定行范围读取及工具错误后的继续调用 |
+| `read_file` | 真实 HTTP 本机 Bearer 认证、Host 与 Origin 校验、十一个工具的发现、指定行范围读取、图片读取及工具错误后的继续调用 |
 | `mcp_sessions` | 跨项目和双 worktree 同端点并行、参数清单、项目技能的按需读取与目录刷新、身份及对话错配、旧调用拒绝、C# 与 SDK 查找文件和搜索文本的结果对照、按命中行预览、双客户端并发、换客户端续用和同名工作区换目录后重启失效 |
 | `bash` | Git 与文本搜索、工作目录校验、双流截断、超时、客户端取消、停服及子进程组 / Job Object 清理 |
 | `configuration` | v3 路径与凭据边界、ID 和目录冲突、Git 归属与无效 worktree、旧格式拒绝、修订冲突、不同端口下的写入互斥 |

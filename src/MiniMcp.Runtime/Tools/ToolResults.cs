@@ -33,6 +33,24 @@ internal static class ToolResults
         if (result.Value is null)
             return Failure(result.Outcome, result.Error ?? "The call did not complete.", key, result.Cleanup, result.Patch);
 
+        if (result.Value is SessionImageReadResult imageRead)
+        {
+            var image = imageRead.Image;
+            var output = new ToolOutput<ImageMetadata>(handle.Project.Value, handle.Workspace.Value, key.CallId,
+                result.Outcome.ToString(), result.Cleanup.ToString(), image.Metadata);
+            var json = JsonSerializer.SerializeToElement(output, JsonSerializerOptions.Web);
+            var summary = $"{image.Path} · {image.Width} × {image.Height} · {image.MediaType} · {(image.ByteCount + 1023) / 1024} KiB";
+            return new CallToolResult
+            {
+                StructuredContent = json,
+                Content =
+                [
+                    new TextContentBlock { Text = summary },
+                    ImageContentBlock.FromBytes(image.Bytes, image.MediaType)
+                ]
+            };
+        }
+
         var data = result.Value is SessionReadResult read ? (object)read.File : result.Value;
         return Success(new ToolOutput<object>(handle.Project.Value, handle.Workspace.Value, key.CallId,
             result.Outcome.ToString(), result.Cleanup.ToString(), data));

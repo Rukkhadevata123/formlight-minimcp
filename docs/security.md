@@ -37,7 +37,7 @@ MiniMcp 的设计目标是让所有者在明确知情和可控的前提下，向
 
 ## 4. 文件工具边界
 
-- `find_files`、`search_text`、`read_file` 和 `apply_patch` 使用相对于会话工作区根目录的路径，以 `/` 分隔。禁止越界访问项目目录之外的文件，禁止 Windows 保留设备名（如 `CON`、`NUL`、`COM1` 等）。
+- `find_files`、`search_text`、`read_file`、`read_image` 和 `apply_patch` 使用相对于会话工作区根目录的路径，以 `/` 分隔。禁止越界访问项目目录之外的文件，禁止 Windows 保留设备名（如 `CON`、`NUL`、`COM1` 等）。
 - 拒绝路径及其祖先中的符号链接和 Windows junction。
 - 读取与补丁仅处理 UTF-8 文本文件，单文件上限 **256 KiB**。
 - 自动屏蔽当前生效的 `settings.json` 以及常见私密目录、凭据文件与密钥扩展名：

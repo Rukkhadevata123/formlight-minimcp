@@ -23,7 +23,7 @@ internal sealed class ToolCallLogging(Guid runId, RuntimeLogWriter write,
     {
         var tool = request.Params?.Name;
         if (tool is not ("list_projects" or "open_session" or "close_session" or "list_skills" or "read_skill" or
-            "find_files" or "search_text" or "read_file" or "bash" or "apply_patch"))
+            "find_files" or "search_text" or "read_file" or "read_image" or "bash" or "apply_patch"))
         {
             return await next(request, token);
         }
@@ -79,6 +79,11 @@ internal sealed class ToolCallLogging(Guid runId, RuntimeLogWriter write,
                 if (data.GetProperty("timedOut").GetBoolean())
                     return (LogLevel.Error, "超时");
                 return (LogLevel.Information, $"退出码 {data.GetProperty("exitCode").GetInt32()}");
+            }
+            if (tool == "read_image")
+            {
+                return (LogLevel.Information,
+                    $"{data.GetProperty("width").GetInt32()}×{data.GetProperty("height").GetInt32()} · {data.GetProperty("mediaType").GetString()}");
             }
             if (tool == "apply_patch")
             {

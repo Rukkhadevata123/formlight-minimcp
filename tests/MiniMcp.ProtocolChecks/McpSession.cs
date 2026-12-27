@@ -25,8 +25,8 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
         var tools = await client.ListToolsAsync(cancellationToken: token);
         Assert(tools.Select(tool => tool.Name).Order().SequenceEqual(
             ["apply_patch", "bash", "close_session", "find_files", "list_projects", "list_skills", "open_session",
-                "read_file", "read_skill", "search_text"]),
-            "The catalog contains the session, search, execution and project skill tools.");
+                "read_file", "read_image", "read_skill", "search_text"]),
+            "The catalog contains the session, search, image, execution and project skill tools.");
         foreach (var tool in tools)
         {
             var schema = tool.ProtocolTool.InputSchema;
@@ -40,7 +40,7 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
                 "find_files" or "list_skills" => ["project_id", "session_id", "workspace_id"],
                 "search_text" => ["project_id", "query", "session_id", "workspace_id"],
                 "read_skill" => ["name", "project_id", "session_id", "workspace_id"],
-                "read_file" => ["path", "project_id", "session_id", "workspace_id"],
+                "read_file" or "read_image" => ["path", "project_id", "session_id", "workspace_id"],
                 "bash" => ["command", "project_id", "session_id", "workspace_id"],
                 _ => ["patch", "project_id", "session_id", "workspace_id"]
             };
@@ -59,10 +59,10 @@ internal sealed record McpSession(McpClient Client, string Project, string Works
             Assert(required.SequenceEqual(expected) && properties.SequenceEqual(expected.Concat(optional).Order())
                 && tool.ProtocolTool.OutputSchema is not null,
                 $"Unexpected schema for {tool.Name}: {schema}");
-            if (tool.Name is "find_files" or "search_text")
+            if (tool.Name is "find_files" or "search_text" or "read_image")
             {
                 Assert(tool.ProtocolTool.Annotations is { ReadOnlyHint: true, DestructiveHint: false, OpenWorldHint: false },
-                    "Workspace searches are read-only and confined to the registered workspace.");
+                    "Workspace searches and image reads are read-only and confined to the registered workspace.");
             }
         }
     }

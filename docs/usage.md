@@ -124,6 +124,7 @@ minimcp run [--config <path>]
 | 会话工具 | 信息 / 错误 | `open_session · 12 ms · 成功 · default/main · 会话 #2` | 会话句柄、对话标识与认证身份 |
 | `find_files` / `search_text` | 信息 / 错误 | `search_text · 18 ms · 成功` | 目录、过滤条件、查询和结果 |
 | `read_file` | 信息 / 错误 | `read_file · 9 ms · 成功`（失败或已取消时分别标记） | 文件路径与正文 |
+| `read_image` | 信息 / 错误 | `read_image · 11 ms · 1920×1080 · image/png` | 文件路径与图片字节 |
 | `list_skills` / `read_skill` | 信息 / 错误 | `read_skill · 6 ms · 成功` | 技能名称、说明、资料路径与正文 |
 | `bash` | 信息 / 错误 | `bash · 73 ms · 退出码 0`（超时记为错误 `超时`） | 命令正文与 stdout/stderr |
 | `apply_patch` | 信息 / 错误 | `apply_patch · 20 ms · 预演 · 2 个文件` / `apply_patch · 158 ms · 已提交 · 2 个文件 · changeId=<UUID>` | 补丁原文与文件路径 |
@@ -139,7 +140,7 @@ minimcp run [--config <path>]
 
 ### 建立和关闭会话
 
-连接后确认客户端发现了十个工具。每个对话独立打开工作会话并保存返回的标识。HTTP 连接断开后可以在同一服务实例上续用仍有效的会话。换任务、换工作区或重启服务后重新打开会话。
+连接后确认客户端发现了十一个工具。每个对话独立打开工作会话并保存返回的标识。HTTP 连接断开后可以在同一服务实例上续用仍有效的会话。换任务、换工作区或重启服务后重新打开会话。
 
 ### `list_projects`
 
@@ -151,7 +152,7 @@ minimcp run [--config <path>]
 
 调用 `open_session` 时传入 `{"project_id":"default","workspace_id":"main"}`。保存返回的 `project_id`、`workspace_id` 和 `session_id`。
 
-每次调用 `list_skills`、`read_skill`、`find_files`、`search_text`、`read_file`、`bash` 或 `apply_patch` 都要带上这三个标识。各工具的其他参数见下文。路径用 `/` 分隔。
+每次调用 `list_skills`、`read_skill`、`find_files`、`search_text`、`read_file`、`read_image`、`bash` 或 `apply_patch` 都要带上这三个标识。各工具的其他参数见下文。路径用 `/` 分隔。
 
 例如，以下是读取 README 开头的 `read_file` 参数。把示例 UUID 替换成上一步实际返回的值。
 
@@ -262,6 +263,17 @@ if (path) {
 
 - 单文件大小上限 **256 KiB**；单次返回正文上限 **16,000 个 UTF-16 字符**。
 - 返回结构包含 `path`、`startLine`、`endLine`、`totalLines`、`truncated`、`content`。
+
+### `read_image`
+
+读取项目内 PNG、JPEG 或静态 WebP 图片（按魔数与头结构校验，不依赖扩展名）。
+
+| 参数 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `path` | string | 必填 | 相对项目根目录的图片路径（使用 `/`）。 |
+
+- 单文件上限 **4 MiB**，单边最长 **4,096 像素**，总像素上限 **1,200 万**；拒绝动画 WebP、符号链接与受保护路径。
+- 响应 `content` 返回摘要文本块与原生 MCP `image` 块，`structuredContent.data` 仅返回元数据（`path`、`mediaType`、`width`、`height`、`byteCount`、`sha256`），不重复输出 Base64。
 
 ### `bash`
 

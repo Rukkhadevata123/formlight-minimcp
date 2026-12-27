@@ -54,6 +54,7 @@ internal static class McpWorkspaceChecks
             var reads = await Task.WhenAll(ReadAsync(first, "README.md", token, 2, 2), ReadAsync(peerSession, "README.md", token, 2, 2));
             Assert(reads[0].Content == "甲\r\n" && reads[1].Content == "丙\r\n", "Two SDK clients read different projects on the same endpoint.");
             await CheckReadsAsync(first, second, peerSession, token);
+            await CheckImagesAsync(first, roots.FirstRoot, token);
             await CheckSkillsAsync(first, second, roots.FirstRoot, token);
             _ = Structured(await peerSession.CloseAsync(token));
             await CheckDenialsAsync(runtime, roots, first, plain, config, token, otherUser);
@@ -87,9 +88,10 @@ internal static class McpWorkspaceChecks
         Assert(logs.All(line => line.StartsWith(run.ToString("D"), StringComparison.Ordinal))
             && log.Contains("open_session") && log.Contains("close_session") && log.Contains("list_projects")
             && log.Contains("list_skills") && log.Contains("read_skill")
-            && log.Contains("find_files") && log.Contains("search_text")
+            && log.Contains("find_files") && log.Contains("search_text") && log.Contains("read_image")
             && log.Contains("repo/first") && log.Contains("changeId=") && log.Contains("callId=")
             && !log.Contains("private-") && !log.Contains("target.txt") && !log.Contains("printf")
+            && !log.Contains("iVBORw0KGgo") && !log.Contains("private-shot.png")
             && !log.Contains(roots.FirstRoot) && !log.Contains(first.Id.ToString()) && !log.Contains(second.Id.ToString()),
             "Tool summaries identify the run and successful targets without logging handles, credentials or payloads.");
 
@@ -159,11 +161,11 @@ internal static class McpWorkspaceChecks
         Rejected(await plain.Client.CallToolAsync("apply_patch", malformed, cancellationToken: token));
         Assert((await ReadAsync(plain with { Conversation = "later" }, "README.md", token)).TotalLines == 3,
             "An unbound conversation can reconnect with optional metadata.");
-        foreach (var name in new[] { "find_files", "search_text", "read_file", "list_skills", "read_skill", "bash", "apply_patch" })
+        foreach (var name in new[] { "find_files", "search_text", "read_file", "read_image", "list_skills", "read_skill", "bash", "apply_patch" })
         {
             var args = name switch
             {
-                "read_file" => new Dictionary<string, object?> { ["path"] = "README.md" },
+                "read_file" or "read_image" => new Dictionary<string, object?> { ["path"] = "README.md" },
                 "find_files" or "list_skills" => [],
                 "search_text" => new Dictionary<string, object?> { ["query"] = "private-query" },
                 "read_skill" => new Dictionary<string, object?> { ["name"] = "private-build" },
@@ -218,6 +220,36 @@ internal static class McpWorkspaceChecks
         {
             var read = await ReadAsync(session, "README.md", token, 2, 2);
             Assert(read == new ReadResult("README.md", 2, 2, 3, false, expected + "\r\n"), "Interleaved reads stay bound.");
+        }
+    }
+
+    private static async Task CheckImagesAsync(McpSession first, string root, CancellationToken token)
+    {
+        const string pngBase64 =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        var png = Convert.FromBase64String(pngBase64);
+        var path = Path.Combine(root, "private-shot.png");
+        await File.WriteAllBytesAsync(path, png, token);
+        try
+        {
+            var reply = await first.CallAsync("read_image", new() { ["path"] = "private-shot.png" }, token);
+            Assert(reply.IsError != true, "Valid PNG image read succeeds over MCP.");
+            var text = reply.Content.OfType<TextContentBlock>().Single().Text;
+            var image = reply.Content.OfType<ImageContentBlock>().Single();
+            var data = McpSession.Data(reply).Deserialize<ImageMetadata>(JsonSerializerOptions.Web)!;
+            Assert(image.MimeType == "image/png" && image.DecodedData.Span.SequenceEqual(png)
+                && data is { Path: "private-shot.png", MediaType: "image/png", Width: 1, Height: 1 }
+                && data.ByteCount == png.Length && data.Sha256.Length == 64
+                && !text.Contains(pngBase64, StringComparison.Ordinal)
+                && !reply.StructuredContent!.Value.GetRawText().Contains(pngBase64, StringComparison.Ordinal),
+                "MCP read_image returns ImageContentBlock alongside metadata without duplicating base64.");
+            Rejected(await first.CallAsync("read_image", new() { ["path"] = "README.md" }, token));
+            var missing = await first.CallAsync("read_image", new() { ["path"] = "missing.png" }, token);
+            Assert(missing.IsError == true && Outcome(missing) == "Failed", "Missing image returns a structured failure.");
+        }
+        finally
+        {
+            File.Delete(path);
         }
     }
 

@@ -116,6 +116,16 @@ internal sealed class WorkspaceTools(ExecutionRuntime runtime, RuntimeConfigurat
             session => session.ReadFile(path, start_line, end_line, token));
     }
 
+    [McpServerTool(Name = "read_image", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true,
+        OutputSchemaType = typeof(ToolOutput<ImageMetadata>))]
+    [Description(Binding + "Read a PNG, JPEG or WebP image up to 4 MiB (max 4096px per side, 12M pixels) from a relative workspace path. "
+        + "Returns an image content block alongside validated image metadata in structuredContent.")]
+    public Task<CallToolResult> ReadImage(string project_id, string workspace_id, string session_id, string path,
+        ToolRequest request, CancellationToken token)
+    {
+        return ExecuteAsync(request, project_id, workspace_id, session_id, session => session.ReadImage(path, token));
+    }
+
     [McpServerTool(Name = "list_skills", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true,
         OutputSchemaType = typeof(ToolOutput<SkillIndex>))]
     [Description(Binding + "Refresh this session's index of project skills under .agents/skills. "
